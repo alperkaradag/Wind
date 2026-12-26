@@ -155,7 +155,7 @@ table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nu
 
 /* Favourites, dialogs */
 .fav-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
-.fav-tools { display: flex; gap: 14px; font-size: 13px; }
+.fav-tools { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13px; }
 .fav-tools .btn { height: 32px; padding: 0; background: none; }
 .favs { display: flex; flex-wrap: wrap; gap: 8px; }
 .fav { display: grid; gap: 1px; text-align: left; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; max-width: 100%; }
@@ -179,6 +179,7 @@ dialog h2 { font-size: 18px; }
 .faces button { height: 38px; padding: 0; font-size: 14px; border: 1px solid var(--axis); border-radius: 8px; background: none; }
 .faces button:hover { background: var(--wash); }
 .faces button[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+#sharedList { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
 .dlg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dlg-actions span { flex: 1; }
 .form-err { padding: 8px 12px; border: 1px solid var(--alert); border-radius: 8px; font-size: 14px; }
@@ -265,6 +266,7 @@ footer a { color: inherit; }
     <div class="fav-tools">
       <button class="btn quiet" id="importFavs" type="button">Import favourites</button>
       <button class="btn quiet" id="exportFavs" type="button">Export favourites</button>
+      <button class="btn quiet" id="shareFavs" type="button">Share favourites</button>
       <input id="favFile" type="file" accept=".json,application/json" hidden>
     </div>
   </div>
@@ -339,6 +341,15 @@ footer a { color: inherit; }
   </form>
 </dialog>
 
+<dialog id="sharedDlg" aria-labelledby="sharedT">
+  <form id="sharedForm">
+    <h2 id="sharedT">Add favourites from this link?</h2>
+    <p class="muted small">They are added to the favourites you already have.</p>
+    <ul id="sharedList"></ul>
+    <div class="dlg-actions"><span></span><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Add favourites</button></div>
+  </form>
+</dialog>
+
 <dialog id="setupDlg" aria-labelledby="setupT">
   <form id="setupForm" novalidate>
     <h2 id="setupT">Launch setup</h2>
@@ -392,6 +403,12 @@ const TR = {
   "The terrain couldn't load. Check your connection and try again.": "Arazi yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
   "Zoom in": "Yakınlaştır", "Zoom out": "Uzaklaştır",
   "Import favourites": "Favorileri içe aktar", "Export favourites": "Favorileri dışa aktar",
+  "Share favourites": "Favorileri paylaş", "Copy this link:": "Bu bağlantıyı kopyalayın:",
+  "Link copied. Open it on another device to add your favourites there. Anyone with the link can see them.": "Bağlantı kopyalandı. Favorilerinizi başka bir cihaza eklemek için orada açın. Bağlantıya sahip olan herkes onları görebilir.",
+  "Add favourites from this link?": "Bu bağlantıdaki favoriler eklensin mi?", "They are added to the favourites you already have.": "Mevcut favorilerinize eklenir.",
+  "Add favourites": "Favorileri ekle", "replaces your saved version": "kayıtlı halinin yerine geçer",
+  "You already have all the favourites in this link.": "Bu bağlantıdaki favorilerin hepsi sizde zaten var.",
+  "That link has no favourites this page can read. Copy it again with Share favourites.": "Bu bağlantıda sayfanın okuyabileceği favori yok. Favorileri paylaş ile yeniden kopyalayın.",
   "Import finished: {a} added, {b} updated.": "İçe aktarma bitti: {a} yer eklendi, {b} yer güncellendi.", "Skipped {n} invalid entries.": "Geçersiz {n} kayıt atlandı.",
   "That file has no favourites this page can read. Choose a file made with Export favourites.": "Bu dosyada sayfanın okuyabileceği favori yok. Favorileri dışa aktar ile oluşturulmuş bir dosya seçin.",
   // Limits and reasons
@@ -818,7 +835,7 @@ function render() {
 function renderDay() { renderNow(); renderDays(); renderPlan(); }
 
 function renderFavs() {
-  $("favs").hidden = $("exportFavs").hidden = !state.favs.length;
+  $("favs").hidden = $("exportFavs").hidden = $("shareFavs").hidden = !state.favs.length;
   $("favs").replaceChildren(...state.favs.map(f => {
     const w = state.favWind[placeId(f)], here = state.place && placeId(f) === placeId(state.place);
     const face = w && w.speed >= CALM ? launchState(w.dir, f.dirs) : null;
@@ -830,6 +847,7 @@ function renderFavs() {
     return b;
   }));
   showFavPins();
+  prepareLink();
 }
 
 function kmBetween([a, b], [c, d]) {
@@ -1467,7 +1485,8 @@ function readExport(text) {
 }
 function setFavs(list) {
   state.favs = list; saveFavs();
-  const here = state.place ? favOf(state.place) : list[0];
+  const at = state.place || cleanPlace(readStore("wind.place")); // the last place may still be loading
+  const here = at ? favOf(at) : list[0];
   if (here) load(here, { recenter: !state.place }); else render();
   loadFavs();
 }
@@ -1478,18 +1497,88 @@ $("favFile").addEventListener("change", async () => {
   const got = file.size <= 1e6 ? readExport(await file.text().catch(() => "")) : null;
   $("favFile").value = ""; // so the same file can be chosen again
   if (!got) return notice(tx("That file has no favourites this page can read. Choose a file made with Export favourites."));
-  const before = state.favs, next = before.slice();
-  let added = 0, updated = 0;
-  for (const f of got.places) {
-    const i = next.findIndex(x => placeId(x) === placeId(f));
-    if (i < 0) { next.push(f); added++; }
-    else if (JSON.stringify(next[i]) !== JSON.stringify(f)) { next[i] = f; updated++; }
+  addFavs(got);
+});
+const nearId = p => `${p.lat.toFixed(5)},${p.lon.toFixed(5)}`; // about a metre, the precision links use
+function mergeFavs(places) {
+  const next = state.favs.slice(), added = [], updated = [];
+  for (const f of places) {
+    const i = next.findIndex(x => nearId(x) === nearId(f));
+    if (i < 0) { next.push(f); added.push(f); continue; }
+    const g = { ...f, lat: next[i].lat, lon: next[i].lon }; // keep the exact spot already saved
+    if (JSON.stringify(next[i]) !== JSON.stringify(g)) { next[i] = g; updated.push(g); }
   }
+  return { next, added, updated };
+}
+function addFavs(got) {
+  const before = state.favs, { next, added, updated } = mergeFavs(got.places);
   keepNotice = true; // the load that follows would otherwise clear the message
   setFavs(next);
-  notice([tx("Import finished: {a} added, {b} updated.", { a: added, b: updated }), got.bad && tx("Skipped {n} invalid entries.", { n: got.bad })].filter(Boolean).join(" "),
-    tx("Undo"), added + updated ? () => { $("banner").hidden = true; setFavs(before); } : null, true);
-});
+  notice([tx("Import finished: {a} added, {b} updated.", { a: added.length, b: updated.length }), got.bad && tx("Skipped {n} invalid entries.", { n: got.bad })].filter(Boolean).join(" "),
+    tx("Undo"), added.length + updated.length ? () => { $("banner").hidden = true; setFavs(before); } : null, true);
+}
+
+// ---------- Sharing favourites as a link ----------
+// They travel after the #, which browsers don't send to the web server
+const ONLINE = "https://alperkaradag.github.io/Wind/"; // links made from the local file have to open on other devices
+// One line per place, numbers in base 36, then compressed, to keep the link short
+function packFavs() {
+  const n = v => Math.round(v).toString(36), t = v => v.replace(/\s+/g, " ");
+  return state.favs.map(f => [n(f.lat * 1e5), n(f.lon * 1e5), ok(f.alt) ? n(f.alt) : "", n(f.dirs.reduce((a, d) => a + 2 ** d, 0)), t(f.name), t(f.region)].join("\t")).join("\n");
+}
+function unpackFavs(text) {
+  const n = v => /^-?[0-9a-z]+$/.test(v) ? parseInt(v, 36) : null;
+  return text.split("\n").map(row => {
+    const [lat, lon, alt, dirs, name, region] = row.split("\t");
+    return { lat: (n(lat) ?? NaN) / 1e5, lon: (n(lon) ?? NaN) / 1e5, // NaN is rejected, where null would become 0
+      alt: n(alt), dirs: [0, 1, 2, 3, 4, 5, 6, 7].filter(d => n(dirs) >> d & 1), name, region };
+  });
+}
+const through = async (bytes, stream) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+async function makeLink(text) {
+  let bytes = new TextEncoder().encode(text), kind = "0"; // 0 = plain, 1 = compressed
+  if (window.CompressionStream) { bytes = await through(bytes, new CompressionStream("deflate-raw")); kind = "1"; }
+  const code = btoa(Array.from(bytes, b => String.fromCharCode(b)).join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `${location.protocol === "file:" ? ONLINE : location.origin + location.pathname}#favs=${kind}${code}`;
+}
+async function readLink(code) {
+  try {
+    let bytes = Uint8Array.from(atob(code.slice(1).replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+    if (code[0] === "1") bytes = await through(bytes, new DecompressionStream("deflate-raw"));
+    return readExport(JSON.stringify({ favourites: unpackFavs(new TextDecoder().decode(bytes)) }));
+  } catch { return null; }
+}
+// Made ahead of the click, because some browsers only allow copying straight away
+let ready = { text: "", link: "" };
+async function prepareLink() {
+  const text = packFavs();
+  if (text === ready.text) return;
+  const link = await makeLink(text);
+  if (text === packFavs()) ready = { text, link };
+}
+$("shareFavs").onclick = async () => {
+  const text = packFavs(), link = ready.text === text ? ready.link : await makeLink(text);
+  try { await navigator.clipboard.writeText(link); }
+  catch { return prompt(tx("Copy this link:"), link); }
+  notice(tx("Link copied. Open it on another device to add your favourites there. Anyone with the link can see them."), "", null, true);
+};
+let shared = null;
+async function openSharedLink() {
+  const m = /^#favs=(.*)$/.exec(location.hash);
+  if (!m) return;
+  $("sharedDlg").close(); // a newer link replaces an unanswered one
+  history.replaceState(null, "", location.pathname + location.search); // so reloading doesn't ask again
+  shared = m[1].length <= 20000 ? await readLink(m[1]) : null; // far more than anyone's list needs
+  const say = (text, info) => { keepNotice = !!request; notice(tx(text), "", null, info); };
+  if (!shared) return say("That link has no favourites this page can read. Copy it again with Share favourites.");
+  const { added, updated } = mergeFavs(shared.places);
+  if (!added.length && !updated.length) return say("You already have all the favourites in this link.", true);
+  $("sharedList").replaceChildren(...[...added, ...updated].map(f => h("li", {}, [`★ ${shownName(f)}`, h("span", { class: "muted small" },
+    [ok(f.alt) && metres(f.alt), updated.includes(f) && tx("replaces your saved version")].filter(Boolean).map(t => ` · ${t}`).join(""))])));
+  if (!$("sharedDlg").open) $("sharedDlg").showModal();
+}
+$("sharedForm").addEventListener("submit", e => { e.preventDefault(); $("sharedDlg").close(); addFavs(shared); });
+addEventListener("hashchange", openSharedLink);
 
 LIMITS.forEach(([k, label]) => $("limitFields").append(h("div", { class: "field" }, [h("label", { for: `lim-${k}` }, ""), h("input", { id: `lim-${k}`, type: "text", autocomplete: "off" })])));
 $("openLimits").onclick = () => {
@@ -1625,6 +1714,7 @@ setLang(lang);
 loadFavs();
 const saved = cleanPlace(readStore("wind.place"));
 if (saved) load(saved);
+openSharedLink();
 </script>
 </body>
 </html>
