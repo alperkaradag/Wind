@@ -1,0 +1,1630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wind</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css"
+      integrity="sha384-uTttxo/aOKbdE5RlD/SPzSDoDmNvGlUYPjONi2MN/b7c9HPSvW07OIuyP7uL6jxK" crossorigin="">
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,.10);
+  --wash: rgba(37,125,224,.10);
+  --wind: #257de0;
+  --gust: #f47230;
+  --action: #1b64be;
+  --good: #0aac23;
+  --night: rgba(11,11,11,.05);
+  --alert: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255,255,255,.10);
+    --wash: rgba(51,140,237,.16);
+    --wind: #338ced;
+    --gust: #e76624;
+    --action: #6aabf1;
+    --good: #0aac23;
+    --night: rgba(255,255,255,.05);
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1160px; margin: 0 auto; padding: 20px 20px 32px; display: grid; gap: 16px; }
+h1, h2, p { margin: 0; }
+h2 { font-size: 16px; font-weight: 600; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; min-width: 0; }
+
+/* Controls */
+.controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: end; }
+.field { display: grid; gap: 4px; }
+.field > label, .field > .label { font-size: 13px; color: var(--ink-2); }
+.search { flex: 1 1 200px; position: relative; }
+input[type=text] {
+  height: 40px; width: 100%; padding: 0 12px; background: var(--surface);
+  border: 1px solid var(--axis); border-radius: 8px;
+}
+.coords { display: flex; gap: 6px; }
+.coords input { width: 104px; }
+.btn {
+  height: 40px; padding: 0 14px; border: 1px solid var(--axis); border-radius: 8px;
+  background: var(--surface); white-space: nowrap;
+}
+.btn:hover { background: var(--wash); }
+.units { display: flex; border: 1px solid var(--axis); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.units button { height: 38px; padding: 0 12px; border: 0; background: none; }
+/* Same widths in every language, so switching never rearranges the row */
+#units button { width: 60px; padding: 0; }
+#openLimits { width: 98px; padding: 0; }
+#coordForm .btn { width: 104px; padding: 0; }
+.units button + button { border-left: 1px solid var(--grid); }
+.units button:hover { background: var(--wash); }
+.units button[aria-pressed=true] { background: var(--ink); color: var(--surface); }
+.units button:focus-visible { outline-offset: -3px; }
+#results {
+  position: absolute; z-index: 1100; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 4px;
+  list-style: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.16); max-height: 340px; overflow: auto;
+}
+#results li { padding: 8px 10px; border-radius: 6px; }
+#results li[role=option] { cursor: pointer; }
+#results li[aria-selected=true] { background: var(--wash); }
+#banner {
+  display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 10px 14px; border: 1px solid var(--alert); border-radius: 8px; background: var(--surface);
+}
+#banner.info { border-color: var(--axis); }
+
+/* Now */
+.place { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.place h1 { font-size: 24px; line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
+.now { display: grid; gap: 16px; grid-template-columns: 330px minmax(200px, 1fr) minmax(300px, 1.5fr); }
+.dial { text-align: center; }
+.dial svg { width: 100%; max-width: 290px; height: auto; display: block; margin: 0 auto; }
+.dial text { fill: var(--ink-2); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+.dial text.card-pt { fill: var(--ink); font-size: 17px; font-weight: 650; }
+.dial text.hero { fill: var(--ink); font-size: 58px; font-weight: 650; }
+.dial text.unit { font-size: 15px; }
+#needle { transform-origin: 150px 150px; transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+.bearing { font-size: 24px; font-weight: 650; margin-top: 8px; }
+.facts { display: grid; align-content: space-between; gap: 18px; }
+.fact .v { font-size: 28px; font-weight: 650; line-height: 1.2; }
+.fact .v small { font-size: 15px; font-weight: 400; color: var(--ink-2); }
+.map-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+#map { flex: 1; min-height: 300px; background: var(--grid); z-index: 0; }
+.map-note { padding: 10px 14px; }
+#map #satDate { padding: 3px 9px; border-radius: 6px; background: rgba(0,0,0,.72); color: #fff; font-size: 13px; line-height: 1.4; pointer-events: none; } /* clicks go through to the map */
+#map #satDate[hidden] { display: none; }
+#map:has(.maplibregl-compact-show) #satDate { visibility: hidden; } /* the open credits need the whole width */
+#map .maplibregl-canvas-container { cursor: crosshair; }
+.maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib a { color: #333; }
+#map .map-btn { display: block; width: 100%; padding: 0 10px; font-size: 13px; color: #191919; }
+#map .map-btn[aria-pressed=true] { background: #191919; color: #fff; border-radius: 4px; box-shadow: inset 0 0 0 2px #fff; }
+#map .map-btn[aria-busy=true] { opacity: .6; }
+.pin { width: 40px; height: 40px; pointer-events: none; }
+.pin svg { display: block; }
+main.empty .now { grid-template-columns: 1fr; }
+main.empty .needs-data { display: none; }
+main.empty #map { min-height: 460px; }
+.loading .live { opacity: .5; }
+.live { transition: opacity .15s; }
+
+/* Hour by hour plan */
+.head { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
+.plan-head { margin-top: 24px; }
+.plan-note { margin-top: 10px; }
+.scroll { overflow-x: auto; position: relative; } /* relative keeps the hidden .sr text inside */
+.arrow { width: 20px; height: 20px; display: inline-block; vertical-align: middle; }
+.arrow path { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+.plan { border-collapse: separate; border-spacing: 2px; }
+.plan th, .plan td { text-align: center; padding: 5px 3px; min-width: 58px; font-weight: 400; white-space: nowrap; }
+.plan th[scope=row] { position: sticky; left: 0; z-index: 1; background: var(--surface); text-align: left; color: var(--ink-2); font-size: 13px; padding-right: 12px; }
+.plan thead th { color: var(--ink-2); font-size: 13px; border-bottom: 1px solid var(--grid); }
+.plan .group th { text-align: left; padding: 14px 0 4px; font-size: 13px; font-weight: 600; }
+.plan .group span { position: sticky; left: 0; }
+.plan .strong { font-weight: 650; font-size: 17px; }
+.plan .mark { font-weight: 650; }
+.plan .cell { background: color-mix(in srgb, var(--wind) var(--p), var(--surface)); border-radius: 4px; }
+.plan .cell .arrow { width: 16px; height: 16px; margin-right: 4px; }
+.plan .over { outline: 2px solid var(--alert); outline-offset: -2px; border-radius: 4px; font-weight: 650; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Favourites, dialogs */
+.fav-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.fav-tools { display: flex; gap: 14px; font-size: 13px; }
+.fav-tools .btn { height: 32px; padding: 0; background: none; }
+.favs { display: flex; flex-wrap: wrap; gap: 8px; }
+.fav { display: grid; gap: 1px; text-align: left; padding: 8px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; max-width: 100%; }
+.fav:hover { background: var(--wash); }
+.fav[aria-current] { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+.fav .n { font-weight: 600; overflow-wrap: anywhere; }
+.fav .arrow { width: 16px; height: 16px; margin-right: 4px; color: var(--ink); }
+.fav-pin { width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid #fff; background: #191919; color: #fff; font-size: 13px; line-height: 1; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+a.btn { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+.warn::before { content: "⚠ "; color: var(--alert); }
+.fit { font-weight: 600; }
+.btn.primary { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.btn.quiet { border-color: transparent; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; }
+dialog { width: min(560px, calc(100vw - 24px)); padding: 22px; border: 1px solid var(--axis); border-radius: 12px; background: var(--surface); color: var(--ink); }
+dialog::backdrop { background: rgba(0,0,0,.5); }
+dialog form { display: grid; gap: 16px; }
+dialog h2 { font-size: 18px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: end; }
+.faces { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; margin: 2px 0; }
+.faces button { height: 38px; padding: 0; font-size: 14px; border: 1px solid var(--axis); border-radius: 8px; background: none; }
+.faces button:hover { background: var(--wash); }
+.faces button[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.dlg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.dlg-actions span { flex: 1; }
+.form-err { padding: 8px 12px; border: 1px solid var(--alert); border-radius: 8px; font-size: 14px; }
+
+/* Seven days */
+.days { display: grid; grid-template-columns: repeat(7, minmax(112px, 1fr)); gap: 8px; }
+.day { text-align: left; padding: 10px; background: none; border: 1px solid var(--border); border-radius: 8px; display: grid; gap: 1px; }
+.day:hover { background: var(--wash); }
+.day[aria-pressed=true] { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+.day .d { font-size: 13px; color: var(--ink-2); display: flex; justify-content: space-between; align-items: center; }
+.day .d .arrow { color: var(--ink); }
+.day .w { font-size: 22px; font-weight: 650; line-height: 1.25; }
+.days-wrap { padding: 2px; margin: -2px; }
+.chart-head { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-bottom: 6px; }
+.chart-head h2 { margin-right: auto; }
+.key { display: inline-flex; gap: 7px; align-items: center; font-size: 13px; color: var(--ink-2); }
+.key i { width: 16px; height: 2px; border-radius: 1px; }
+.key i.block { height: 10px; border-radius: 2px; box-shadow: inset 0 0 0 1px var(--border); }
+.chart-head .btn { height: 32px; font-size: 13px; }
+#chart { position: relative; border-radius: 6px; touch-action: pan-y; }
+#chart > svg { display: block; width: 100%; }
+#chart text { fill: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+#tip {
+  position: absolute; top: 4px; pointer-events: none; background: var(--surface); border: 1px solid var(--axis);
+  border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.14); white-space: nowrap;
+}
+#tip div { display: flex; align-items: center; gap: 7px; }
+#tip b { font-weight: 650; }
+#tip .verdict { white-space: normal; max-width: 220px; margin-top: 3px; }
+#tip i { width: 12px; height: 2px; }
+details { margin-top: 12px; }
+summary { cursor: pointer; font-size: 14px; width: max-content; }
+.table-box { max-height: 360px; overflow: auto; margin-top: 8px; border: 1px solid var(--grid); border-radius: 8px; }
+.table-box th, .table-box td { padding: 6px 12px; text-align: right; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+.table-box th:first-child, .table-box td:first-child { text-align: left; }
+.table-box thead th { position: sticky; top: 0; background: var(--surface); font-size: 13px; font-weight: 600; }
+footer a { color: inherit; }
+
+@media (max-width: 1020px) {
+  .now { grid-template-columns: 330px 1fr; }
+  .map-card { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  main { padding: 14px 12px 28px; }
+  .now { grid-template-columns: minmax(0, 1fr); }
+  .facts { gap: 14px; }
+  .coords input { width: 92px; }
+  .grid2 { grid-template-columns: 1fr; }
+  .faces { grid-template-columns: repeat(4, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main id="app" class="empty">
+  <div class="controls">
+    <div class="field search">
+      <label for="q">Find a place</label>
+      <input id="q" type="text" placeholder="Launch, mountain or town" autocomplete="off" spellcheck="false"
+             role="combobox" aria-expanded="false" aria-controls="results" aria-autocomplete="list">
+      <ul id="results" role="listbox" aria-label="Matching places" hidden></ul>
+    </div>
+    <form class="field" id="coordForm" novalidate>
+      <span class="label">Coordinates</span>
+      <div class="coords">
+        <input id="lat" type="text" placeholder="Latitude" aria-label="Latitude, minus 90 to 90" autocomplete="off">
+        <input id="lon" type="text" placeholder="Longitude" aria-label="Longitude, minus 180 to 180" autocomplete="off">
+        <button class="btn" type="submit">Show wind</button>
+      </div>
+    </form>
+    <div class="field">
+      <span class="label" id="unitLabel">Speed unit</span>
+      <div class="units" id="units" role="group" aria-labelledby="unitLabel"></div>
+    </div>
+    <button class="btn" id="openLimits" type="button">My limits</button>
+    <div class="field">
+      <span class="label" id="langLabel">Language</span>
+      <div class="units" id="langs" role="group" aria-labelledby="langLabel"><button type="button" data-lang="en" lang="en" aria-label="English">EN</button><button type="button" data-lang="tr" lang="tr" aria-label="Türkçe">TR</button></div>
+    </div>
+  </div>
+
+  <div class="fav-row">
+    <nav class="favs" id="favs" aria-label="Favourite places" hidden></nav>
+    <div class="fav-tools">
+      <button class="btn quiet" id="importFavs" type="button">Import favourites</button>
+      <button class="btn quiet" id="exportFavs" type="button">Export favourites</button>
+      <input id="favFile" type="file" accept=".json,application/json" hidden>
+    </div>
+  </div>
+
+  <div id="banner" role="alert" hidden><span id="bannerText"></span><button class="btn" id="retry" type="button">Try again</button></div>
+
+  <div class="place">
+    <div>
+      <h1 id="placeName">Pick a place to see its wind</h1>
+      <p class="muted small" id="placeMeta">Search above, enter coordinates, or click the map.</p>
+    </div>
+    <div class="actions needs-data">
+      <a class="btn" id="mgm" target="_blank" rel="noopener noreferrer" hidden></a>
+      <button class="btn" id="saveFav" type="button">☆ Save as favourite</button>
+      <button class="btn" id="openSetup" type="button">★ Launch setup</button>
+    </div>
+  </div>
+
+  <section class="now" aria-label="Wind now">
+    <div class="card dial needs-data live">
+      <svg viewBox="0 0 300 300" role="img" id="dial"></svg>
+      <p class="bearing" id="bearing"></p>
+      <p class="muted small" id="bearingNote"></p>
+    </div>
+    <div class="card facts needs-data live">
+      <div class="fact"><p class="muted small">Gusts now</p><p class="v" id="gustV"></p><p class="muted small" id="gustN"></p></div>
+      <div class="fact"><p class="muted small">Launch direction now</p><p class="v" id="faceV"></p><p class="muted small" id="faceN"></p></div>
+      <div class="fact"><p class="muted small" id="highL"></p><p class="v" id="highV"></p><p class="muted small" id="highN"></p></div>
+      <div class="fact"><p class="muted small">Temperature now</p><p class="v" id="tempV"></p><p class="muted small" id="tempN"></p></div>
+      <div class="fact"><p class="muted small">Next 6 hours</p><p class="v" id="nextV"></p><p class="muted small" id="nextN"></p></div>
+    </div>
+    <div class="card map-card">
+      <div id="map"></div>
+      <p class="map-note muted small" id="mapNote">Click anywhere on the map to see the wind there.</p>
+    </div>
+  </section>
+
+  <section class="card needs-data live">
+    <div class="head"><h2>Next 7 days</h2><p class="muted small">Each day shows its windiest daylight hour at launch.</p></div>
+    <div class="scroll days-wrap"><div class="days" id="days"></div></div>
+    <div class="head plan-head"><h2 id="planTitle"></h2><p class="muted small">Arrows point the way the wind is blowing. Outlined values are over a limit or a warning.</p></div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Hour by hour plan, scrollable"><table class="plan" id="plan"></table></div>
+    <p class="muted small plan-note" id="planNote"></p>
+  </section>
+
+  <section class="card needs-data live">
+    <div class="chart-head">
+      <h2 id="chartTitle"></h2>
+      <span class="key"><i style="background:var(--wind)"></i>Wind</span>
+      <span class="key"><i style="background:var(--gust)"></i>Gusts</span>
+      <span class="key" id="fitKey"><i class="block" style="background:var(--good)"></i>Fits your limits</span>
+      <span class="key"><i class="block" style="background:var(--night)"></i>Dark</span>
+      <button class="btn" id="chartRange" type="button"></button>
+    </div>
+    <div id="chart" tabindex="0" role="group"></div>
+    <details id="tableWrap"><summary>Show as a table</summary><div class="table-box" id="table" tabindex="0" role="region" aria-label="Hourly values"></div></details>
+  </section>
+
+  <footer class="muted small">
+    These are weather model forecasts. They miss rotor, valley winds and thermal gusts, so conditions on launch can be much stronger. "Fits your limits" only compares the forecast with the numbers you entered; it does not mean it is safe to fly. Decide on site, with the windsock, a local station and local pilots.
+    Data: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (CC BY 4.0).
+  </footer>
+</main>
+
+<dialog id="limitsDlg" aria-labelledby="limitsT">
+  <form id="limitsForm" novalidate>
+    <h2 id="limitsT">My limits</h2>
+    <p class="muted small">Use the values you have agreed with your instructor or already fly by. They apply to every place.</p>
+    <div class="grid2" id="limitFields"></div>
+    <p class="form-err" id="limitsErr" role="alert" hidden></p>
+    <div class="dlg-actions"><button class="btn quiet" type="button" id="clearLimits">Clear limits</button><span></span><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Save limits</button></div>
+  </form>
+</dialog>
+
+<dialog id="setupDlg" aria-labelledby="setupT">
+  <form id="setupForm" novalidate>
+    <h2 id="setupT">Launch setup</h2>
+    <div class="grid2">
+      <div class="field"><label for="favName">Name</label><input id="favName" type="text" maxlength="60" autocomplete="off"></div>
+      <div class="field"><label for="favAlt">Launch altitude (m above sea level)</label><input id="favAlt" type="text" autocomplete="off"></div>
+    </div>
+    <div class="field">
+      <span class="label" id="facesL">Wind directions that work at this launch</span>
+      <div class="faces" id="faces" role="group" aria-labelledby="facesL"></div>
+      <p class="muted small">Pick every direction the wind can come from, such as SW and W. Each one covers 22° to either side.</p>
+    </div>
+    <p class="form-err" id="setupErr" role="alert" hidden></p>
+    <div class="dlg-actions"><button class="btn quiet" type="button" id="removeFav">Remove favourite</button><span></span><button class="btn" type="button" data-close>Cancel</button><button class="btn primary" type="submit">Save setup</button></div>
+  </form>
+</dialog>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"
+        integrity="sha384-X6kbdejl82fAIaiA17OIV7LfhWyT6rQvwuUjE6h1+vcrMM+DMjVkzy6lgHDrNksF" crossorigin=""></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const REFRESH_MS = 10 * 60 * 1000;
+
+// ---------- Language: English text is the key, so anything untranslated still reads correctly ----------
+const TR = {
+  // Page
+  "Wind": "Rüzgâr", "Find a place": "Yer ara", "Launch, mountain or town": "Kalkış, dağ veya şehir", "Matching places": "Eşleşen yerler",
+  "Coordinates": "Koordinatlar", "Latitude": "Enlem", "Longitude": "Boylam",
+  "Latitude, minus 90 to 90": "Enlem, eksi 90 ile 90 arası", "Longitude, minus 180 to 180": "Boylam, eksi 180 ile 180 arası",
+  "Show wind": "Göster", "Speed unit": "Hız birimi", "Language": "Dil", "My limits": "Limitlerim", "Favourite places": "Favori yerler",
+  "Pick a place to see its wind": "Rüzgârını görmek için bir yer seçin", "Search above, enter coordinates, or click the map.": "Yukarıdan arayın, koordinat girin veya haritaya tıklayın.",
+  "☆ Save as favourite": "☆ Favorilere ekle", "★ Launch setup": "★ Kalkış ayarları", "Wind now": "Şu anki rüzgâr", "MGM forecast": "MGM tahmini", "Opens the Turkish State Meteorological Service website in a new tab": "Meteoroloji Genel Müdürlüğü sitesini yeni sekmede açar",
+  "Gusts now": "Şu anki hamle", "Launch direction now": "Kalkışa göre rüzgâr yönü", "Temperature now": "Şu anki sıcaklık", "Next 6 hours": "Önümüzdeki 6 saat",
+  "Click anywhere on the map to see the wind there.": "Rüzgârı görmek için haritada bir noktaya tıklayın.",
+  "Next 7 days": "Önümüzdeki 7 gün", "Each day shows its windiest daylight hour at launch.": "Her gün için kalkıştaki en rüzgârlı gündüz saati gösterilir.",
+  "Arrows point the way the wind is blowing. Outlined values are over a limit or a warning.": "Oklar rüzgârın estiği yönü gösterir. Çerçeveli değerler limit aşımı veya uyarıdır.",
+  "Hour by hour plan, scrollable": "Saatlik plan, kaydırılabilir", "Gusts": "Hamle", "Fits your limits": "Limitlerinize uygun", "Dark": "Karanlık",
+  "Show as a table": "Tablo olarak göster", "Hourly values": "Saatlik değerler",
+  "These are weather model forecasts. They miss rotor, valley winds and thermal gusts, so conditions on launch can be much stronger. \"Fits your limits\" only compares the forecast with the numbers you entered; it does not mean it is safe to fly. Decide on site, with the windsock, a local station and local pilots. Data:":
+    "Bunlar hava modeli tahminleridir. Rotoru, vadi rüzgârlarını ve termik hamlelerini göstermezler; kalkıştaki koşullar çok daha sert olabilir. \"Limitlerinize uygun\" ifadesi tahmini yalnızca girdiğiniz değerlerle karşılaştırır, uçuşun güvenli olduğu anlamına gelmez. Kararınızı sahada rüzgâr tulumuna, yerel istasyona ve yerel pilotlara danışarak verin. Veri:",
+  "Use the values you have agreed with your instructor or already fly by. They apply to every place.": "Eğitmeninizle belirlediğiniz veya zaten uyguladığınız değerleri girin. Tüm yerler için geçerlidir.",
+  "Clear limits": "Limitleri sil", "Cancel": "Vazgeç", "Save limits": "Limitleri kaydet", "Launch setup": "Kalkış ayarları", "Name": "Ad",
+  "Launch altitude (m above sea level)": "Kalkış yüksekliği (deniz seviyesinden, m)", "Wind directions that work at this launch": "Bu kalkışa uygun rüzgâr yönleri",
+  "Pick every direction the wind can come from, such as SW and W. Each one covers 22° to either side.": "Rüzgârın gelebileceği tüm uygun yönleri seçin (örneğin GB ve B). Her yön, iki yana 22° kapsar.",
+  "Remove favourite": "Favoriden kaldır", "Save setup": "Ayarları kaydet", "Try again": "Tekrar dene", "Undo": "Geri al",
+  "Terrain": "Arazi", "Satellite": "Uydu", "Show satellite images": "Uydu görüntülerini göster",
+  "Photo at centre: {d}": "Merkezdeki fotoğraf: {d}", "Looking up the photo date…": "Fotoğraf tarihi aranıyor…",
+  "Photo date not available here": "Burası için fotoğraf tarihi yok", "Zoom in to see the photo date": "Fotoğraf tarihini görmek için yakınlaştırın",
+  "The satellite images couldn't load. Check your connection and try again.": "Uydu görüntüleri yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.", "Show slopes and height lines (metres)": "Yamaçları ve yükseklik çizgilerini (metre) göster",
+  "The terrain couldn't load. Check your connection and try again.": "Arazi yüklenemedi. Bağlantınızı kontrol edip tekrar deneyin.",
+  "Zoom in": "Yakınlaştır", "Zoom out": "Uzaklaştır",
+  "Import favourites": "Favorileri içe aktar", "Export favourites": "Favorileri dışa aktar",
+  "Import finished: {a} added, {b} updated.": "İçe aktarma bitti: {a} yer eklendi, {b} yer güncellendi.", "Skipped {n} invalid entries.": "Geçersiz {n} kayıt atlandı.",
+  "That file has no favourites this page can read. Choose a file made with Export favourites.": "Bu dosyada sayfanın okuyabileceği favori yok. Favorileri dışa aktar ile oluşturulmuş bir dosya seçin.",
+  // Limits and reasons
+  "Maximum wind": "En yüksek rüzgâr", "Maximum gust": "En yüksek hamle", "Maximum gap between wind and gusts": "Rüzgâr ile hamle arasındaki en büyük fark",
+  "Wing trim speed": "Kanadın trim hızı", "(optional)": "(isteğe bağlı)",
+  "wind strength": "rüzgâr şiddeti", "gusts": "hamle", "the gap between wind and gusts": "rüzgâr ile hamle farkı", "wind over the back": "arkadan rüzgâr", "crosswind": "yan rüzgâr",
+  "wind above launch reaching trim speed": "kalkış üstünde trim hızına ulaşan rüzgâr", "rain": "yağış", "thunderstorm risk": "gök gürültülü fırtına riski", "cloud at launch height": "kalkış yüksekliğinde bulut", "missing data": "eksik veri",
+  "every direction": "tüm yönler", "On the hill": "Önden", "Crosswind": "Yandan", "Over the back": "Arkadan",
+  "On": "Önden", "Cross": "Yandan", "Back": "Arkadan", "High": "Yüksek", "Some": "Orta", "Low": "Düşük",
+  // Messages
+  "The weather service's request limit was reached. Wait a minute.": "Hava durumu servisinin istek sınırına ulaşıldı. Bir dakika bekleyin.",
+  "The service answered with status {n}.": "Servis {n} durum koduyla yanıt verdi.", "You appear to be offline.": "İnternet bağlantınız yok gibi görünüyor.",
+  "The weather service took too long to answer.": "Hava durumu servisi zamanında yanıt vermedi.", "The weather service could not be reached. Check your connection.": "Hava durumu servisine ulaşılamadı. Bağlantınızı kontrol edin.",
+  "Still showing values from {t}.": "Ekrandaki değerler saat {t} verileridir.", "Couldn't load wind for {name}.": "Rüzgâr verisi yüklenemedi: {name}.",
+  "The map couldn't load. Search and coordinates still work; reload the page to try the map again.": "Harita yüklenemedi. Arama ve koordinatlar çalışmaya devam ediyor; haritayı yeniden denemek için sayfayı yenileyin.",
+  "Latitude needs to be a number from -90 to 90, such as 38.42. Use a minus sign for south.": "Enlem -90 ile 90 arasında bir sayı olmalı (örneğin 38,42). Güney için eksi işareti kullanın.",
+  "Longitude needs to be a number from -180 to 180, such as 27.14. Use a minus sign for west.": "Boylam -180 ile 180 arasında bir sayı olmalı (örneğin 27,14). Batı için eksi işareti kullanın.",
+  "Your browser is not letting this page store data, so favourites will be lost when you close it.": "Tarayıcınız bu sayfanın veri saklamasına izin vermiyor; sayfayı kapattığınızda favoriler silinir.",
+  "Give this place a name.": "Bu yere bir ad verin.", "Launch altitude needs to be a number of metres, such as 1250.": "Kalkış yüksekliği metre cinsinden bir sayı olmalı (örneğin 1250).",
+  "Removed {name} from your favourites.": "{name} favorilerinizden kaldırıldı.", "{label} needs to be a number above 0, in {unit}.": "{label} için 0'dan büyük bir sayı girin ({unit}).",
+  "The maximum gust can't be lower than the maximum wind.": "En yüksek hamle, en yüksek rüzgârdan düşük olamaz.",
+  "No place found for \"{text}\". Try a nearby town, or click the map.": "\"{text}\" için sonuç bulunamadı. Yakındaki bir yerleşimi deneyin veya haritaya tıklayın.",
+  "Place search couldn't be reached. Check your connection and try again.": "Yer aramasına ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.", "Show {name}": "Göster: {name}",
+  // Current conditions
+  "{a}, gusts {b}": "{a}, hamle {b}", "No preview yet": "Önizleme yok", "Launch at {z}": "Kalkış {z}", "Ground at {z}": "Zemin {z}", "values for {t} local time ({zone})": "yerel saatle {t} değerleri ({zone})",
+  "The model's ground there is {a}, which is {b} below launch, so wind is taken at launch height instead.": "Modelin oradaki zemini {a}, yani kalkıştan {b} aşağıda. Bu yüzden rüzgâr kalkış yüksekliğinde hesaplanır.",
+  "The model's ground there is {a}, which is {b} above launch, so treat these values as rough.": "Modelin oradaki zemini {a}, yani kalkıştan {b} yukarıda. Bu değerleri kaba tahmin olarak görün.",
+  "The model's ground there is {a}, close to this height.": "Modelin oradaki zemini {a}, bu yüksekliğe yakın.",
+  "Click the map to pick another spot. Forecast point: {n} km away.": "Başka bir nokta seçmek için haritaya tıklayın. Tahmin noktasının uzaklığı: {n} km.", "less than 1": "1'den az",
+  "Calm": "Sakin", "No data": "Veri yok", "Estimated at launch height. Near the model's ground: {v}.": "Kalkış yüksekliği için tahmindir. Model zemininde: {v}.", "Blowing toward {b}": "Estiği yön: {b}",
+  "Launch works with wind from {d}": "Kalkışa uygun yönler: {d}", "{v} above the steady wind": "Sabit rüzgârın {v} üzerinde", "{v} above the steady wind, estimated": "Sabit rüzgârın {v} üzerinde (tahmini)",
+  "Not set": "Ayarlanmadı", "Works with wind from {d}": "Uygun yönler: {d}", "Add the directions in Launch setup.": "Yönleri Kalkış ayarları'ndan ekleyin.", "Save this place to add the directions it works with.": "Uygun yönleri eklemek için bu yeri favorilere ekleyin.",
+  "{day}, in daylight: {a} to {b}": "{day}, gündüz: {a} ile {b} arası", "500 m above launch now ({z})": "Kalkışın 500 m üstü, şu an ({z})", "500 m above ground now ({z})": "Zeminin 500 m üstü, şu an ({z})", "No data at this height": "Bu yükseklikte veri yok",
+  "Gusts up to {v}.": "Hamle en fazla {v}.", "{from} by {t}.": "Saat {t}: {from}.",
+  // Days, plan and chart
+  "Today": "Bugün", "today": "bugün", "Daylight over": "Gündüz bitti", "No daylight": "Gündüz yok", "✓ Fits for {n} h": "✓ {n} saat uygun", "✕ No hours fit": "✕ Uygun saat yok", "Gusts {v}": "Hamle {v}", "{p} at {t}": "{p}, {t}",
+  "{day}, hour by hour": "{day}, saat saat", "There are no full daylight hours on this day.": "Bu günde tam gündüz saati yok.", " warning": " uyarı", " at or above trim speed": " trim hızında veya üzerinde",
+  "At launch, wind in {u}": "Kalkışta, rüzgâr {u}", "Yes": "Evet", "No": "Hayır", "Direction": "Yön", "On the hill?": "Kalkışa göre", "Gap": "Fark", "Temperature (°C)": "Sıcaklık (°C)",
+  "Wind aloft, {u}, by height above sea level": "Yükseklere göre rüzgâr, {u} (deniz seviyesinden)", "Thermals and weather": "Termik ve hava", "Thermal top (m)": "Termik tavanı (m)", "Cloud base (m)": "Bulut tabanı (m)", "Cloud cover (%)": "Bulutluluk (%)", "Rain (mm)": "Yağış (mm)", "Storm risk": "Fırtına riski", "Local time": "Yerel saat",
+  "Enter your limits under My limits to mark the hours that fit.": "Uygun saatleri işaretlemek için Limitlerim bölümüne değerlerinizi girin.",
+  "Wind direction is not checked, because this place has no launch directions set.": "Bu yer için kalkış yönü ayarlanmadığından rüzgâr yönü kontrol edilmiyor.",
+  "Thermal top and cloud base are estimates above sea level; the base only matters if cumulus forms. Storm risk comes from forecast thunderstorms and the energy available for them (CAPE).": "Termik tavanı ve bulut tabanı, deniz seviyesinden tahmini yüksekliklerdir; taban yalnızca kümülüs oluşursa önemlidir. Fırtına riski, gök gürültülü fırtına tahminine ve bunun için mevcut enerjiye (CAPE) dayanır; kuvvetli rüzgârı ifade etmez.",
+  "Hours with rain, high storm risk, cloud at launch height, or wind off the hill never count as fitting.": "Yağış, yüksek fırtına riski, kalkış yüksekliğinde bulut veya önden gelmeyen rüzgâr olan saatler hiçbir zaman uygun sayılmaz.",
+  "Gusts are estimated, because the model only gives them near its own ground: the higher of that gust and the launch wind plus up to 40%.": "Model hamleyi yalnızca kendi zeminine yakın verdiği için hamleler tahminidir: o hamle ile kalkış rüzgârının en fazla %40 fazlasından yüksek olanı alınır.",
+  "Wind at launch, {day}": "Kalkışta rüzgâr, {day}", "7 days": "7 gün", "Show selected day": "Seçili günü göster", "Show all 7 days": "7 günün tümünü göster", "Now": "Şimdi",
+  "Strongest gust {v}, {t}. Use the left and right arrow keys to read each hour.": "En güçlü hamle {v}, {t}. Saatleri okumak için sol ve sağ ok tuşlarını kullanın.", "wind": "rüzgâr", "✓ Yes": "✓ Evet", "✕ No": "✕ Hayır", "From": "Yön",
+};
+const savedLang = readStore("wind.lang");
+let lang = savedLang === "tr" || savedLang === "en" ? savedLang : /^tr\b/i.test(navigator.language) ? "tr" : "en";
+const tx = (text, vars = {}) => ((lang === "tr" && TR[text]) || text).replace(/\{(\w+)\}/g, (m, k) => k in vars ? vars[k] : m);
+const locale = () => lang === "tr" ? "tr-TR" : "en-GB";
+const dec = text => lang === "tr" ? String(text).replace(".", ",") : String(text); // decimal comma
+
+// ---------- Units and direction (all speeds are held in km/h) ----------
+const UNITS = {
+  kmh: { label: "km/h", tr: "km/sa", f: 1, dp: 0 },
+  ms:  { label: "m/s", tr: "m/sn", f: 1 / 3.6, dp: 1 },
+  kn:  { label: "knots", tr: "knot", f: 1 / 1.852, dp: 0 },
+  mph: { label: "mph", f: 1 / 1.609344, dp: 0 },
+};
+const POINTS_EN = ["N","NE","E","SE","S","SW","W","NW"], POINTS_TR = ["K","KD","D","GD","G","GB","B","KB"];
+const FROM_TR = ["kuzeyden","kuzeydoğudan","doğudan","güneydoğudan","güneyden","güneybatıdan","batıdan","kuzeybatıdan"];
+const points = () => lang === "tr" ? POINTS_TR : POINTS_EN;
+const CALM = 1.1; // below this (0.3 m/s) the direction means nothing
+const ok = v => typeof v === "number" && isFinite(v);
+const conv = kmh => kmh * UNITS[state.unit].f;
+const fixed = v => v.toFixed(UNITS[state.unit].dp);
+const num = kmh => ok(kmh) ? dec(fixed(conv(kmh))) : "–";
+// Difference between two speeds as they are shown, so the numbers on screen always add up
+const between = (hi, lo) => dec(fixed(Math.max(0, fixed(conv(hi)) - fixed(conv(lo)))));
+const unitName = u => lang === "tr" && u.tr || u.label;
+const unitLabel = () => unitName(UNITS[state.unit]);
+const spd = kmh => `${num(kmh)} ${unitLabel()}`;
+const point = deg => points()[Math.round(deg / 45) % 8];
+const from = deg => lang === "tr" ? FROM_TR[Math.round(deg / 45) % 8] : `from ${point(deg)}`;
+const upper = text => text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1);
+const fromBearing = deg => !ok(deg) ? "–" : lang === "tr" ? `${upper(from(deg))}, ${Math.round(deg) % 360}°` : `From ${bearing(deg)}`;
+const bearing = deg => ok(deg) ? `${Math.round(deg) % 360}° ${point(deg)}` : "–";
+const temp = c => ok(c) ? `${Math.round(c) || 0}°` : "–"; // "|| 0" avoids showing -0
+const metres = m => ok(m) ? Math.round(m).toLocaleString(locale()) + " m" : "–";
+const about = m => Math.round(m / 50) * 50;
+const apart = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+
+// ---------- Launch direction ----------
+// Runs of neighbouring compass points, as [first index, count]
+function faceGroups(faces) {
+  const set = new Set(faces);
+  if (set.size === 8) return [[0, 8]];
+  return [...set].filter(i => !set.has((i + 7) % 8)).sort((a, b) => a - b).map(i => {
+    let n = 1;
+    while (set.has((i + n) % 8)) n++;
+    return [i, n];
+  });
+}
+const facesText = faces => faces.length === 8 ? tx("every direction")
+  : faceGroups(faces).map(([i, n]) => n === 1 ? points()[i] : `${points()[i]}${lang === "tr" ? "–" : " to "}${points()[(i + n - 1) % 8]}`).join(", ");
+const FACE_LABEL = { on: "On the hill", cross: "Crosswind", back: "Over the back" };
+function launchState(dir, faces) {
+  if (!faces || !faces.length || !ok(dir)) return null;
+  if (faces.some(i => apart(dir, i * 45) <= 22.5)) return "on";
+  // More than 90° from the way the slope faces means the wind comes from behind it
+  return faceGroups(faces).every(([i, n]) => apart(dir, (i + (n - 1) / 2) * 45) > 90) ? "back" : "cross";
+}
+
+// ---------- State ----------
+function readStore(key) { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } }
+function writeStore(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch { return false; } }
+const placeId = p => `${p.lat},${p.lon}`;
+// Places saved when there were 16 directions: keep the main ones, and turn an in-between one that
+// stands alone (such as only SSW) into its two neighbours.
+function oldDirs(faces) {
+  if (!Array.isArray(faces)) return [];
+  const out = new Set();
+  for (const i of faces) {
+    if (!Number.isInteger(i) || i < 0 || i > 15) continue;
+    if (i % 2 === 0) out.add(i / 2);
+    else if (!faces.includes(i - 1) && !faces.includes((i + 1) % 16)) { out.add((i - 1) / 2); out.add(((i + 1) / 2) % 8); }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+function cleanPlace(p) {
+  if (!p || !ok(p.lat) || !ok(p.lon) || Math.abs(p.lat) > 90 || Math.abs(p.lon) > 180 || typeof p.name !== "string") return null;
+  return {
+    lat: p.lat, lon: p.lon, name: p.name, region: typeof p.region === "string" ? p.region : "",
+    alt: ok(p.alt) ? p.alt : null,
+    dirs: Array.isArray(p.dirs) ? [...new Set(p.dirs)].filter(i => Number.isInteger(i) && i >= 0 && i < 8) : oldDirs(p.faces),
+  };
+}
+const LIMITS = [
+  ["wind", "Maximum wind"], ["gust", "Maximum gust"], ["gap", "Maximum gap between wind and gusts"], ["trim", "Wing trim speed"],
+];
+const state = { unit: "kmh", place: null, wind: null, day: null, week: true, fetchedAt: 0, favs: [], favWind: {}, limits: null };
+{
+  const u = readStore("wind.unit"), f = readStore("wind.favs"), l = readStore("wind.limits");
+  if (typeof u === "string" && Object.hasOwn(UNITS, u)) state.unit = u;
+  if (Array.isArray(f)) state.favs = f.map(cleanPlace).filter(Boolean);
+  if (l && ["wind", "gust", "gap"].every(k => ok(l[k]))) state.limits = { wind: l.wind, gust: l.gust, gap: l.gap, trim: ok(l.trim) ? l.trim : null };
+}
+const favOf = p => p && state.favs.find(f => placeId(f) === placeId(p));
+
+// ---------- DOM helpers ----------
+const SVG = "http://www.w3.org/2000/svg";
+function put(node, attrs, kids) {
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) node.setAttribute(k, v);
+  for (const kid of [].concat(kids ?? [])) node.append(kid);
+  return node;
+}
+const h = (tag, attrs, kids) => put(document.createElement(tag), attrs, kids);
+const s = (tag, attrs, kids) => put(document.createElementNS(SVG, tag), attrs, kids);
+// Points down at 0°, because a wind from the north blows south.
+const arrow = deg => s("svg", { class: "arrow", viewBox: "0 0 20 20", "aria-hidden": "true" },
+  s("path", { d: "M10 3V17M5 12L10 17L15 12", transform: `rotate(${deg} 10 10)` }));
+
+// ---------- Time, always in the place's own time zone ----------
+function clock(tz) {
+  const f = opts => new Intl.DateTimeFormat(locale(), { timeZone: tz, ...opts });
+  const at = fmt => t => fmt.format(new Date(t * 1000));
+  return {
+    hm: at(f({ hour: "2-digit", minute: "2-digit", hourCycle: "h23" })),
+    key: at(new Intl.DateTimeFormat("en-GB", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" })), // the same in every language
+    wdOnly: at(f({ weekday: "short" })),
+    wd: at(f({ weekday: "short", day: "numeric" })),
+    long: at(f({ weekday: "long", day: "numeric", month: "long" })),
+  };
+}
+// At sea the zone is "Etc/GMT-2", whose sign is reversed: it means UTC+2.
+function zoneName(tz) {
+  if (tz === "Etc/GMT" || tz === "GMT") return "UTC";
+  const m = /^Etc\/GMT([+-])(\d+)$/.exec(tz);
+  return m ? `UTC${m[1] === "-" ? "+" : "-"}${m[2]}` : tz.replace(/_/g, " ");
+}
+
+// ---------- Data ----------
+const LEVELS = [1000, 975, 950, 925, 900, 850, 800, 700, 600]; // hPa, roughly 100 m to 4,200 m
+const WIND_VARS = [
+  "temperature_2m", // adjusted by the service to the launch altitude
+  "wind_speed_10m", "wind_direction_10m", "wind_gusts_10m", "wind_speed_120m", "wind_direction_120m",
+  ...LEVELS.flatMap(l => [`wind_speed_${l}hPa`, `wind_direction_${l}hPa`, `geopotential_height_${l}hPa`]),
+];
+const SKY_VARS = ["dew_point_2m", "precipitation", "cape", "boundary_layer_height", "cloud_cover", "cloud_cover_low", "weather_code", "is_day"];
+
+async function getJSON(url, signal) {
+  const res = await fetch(url, { signal });
+  const body = await res.json().catch(() => null);
+  if (!res.ok || !body || body.error) {
+    throw new Error(res.status === 429 ? tx("The weather service's request limit was reached. Wait a minute.") : (body && body.reason) || tx("The service answered with status {n}.", { n: res.status }));
+  }
+  return body;
+}
+async function forecast(params, signal) {
+  const d = await getJSON("https://api.open-meteo.com/v1/forecast?" + new URLSearchParams(params), signal);
+  return Array.isArray(d) ? d : [d];
+}
+
+// The height of the model's own ground, which can be far below a real mountain launch.
+const groundCache = new Map();
+async function modelGrounds(cells, signal) {
+  const key = d => `${d.latitude},${d.longitude}`;
+  const missing = [...new Map(cells.filter(d => !groundCache.has(key(d))).map(d => [key(d), d])).values()];
+  if (missing.length) {
+    const out = await forecast({
+      latitude: missing.map(d => d.latitude).join(), longitude: missing.map(d => d.longitude).join(),
+      elevation: missing.map(() => "nan").join(), cell_selection: "nearest", current: "wind_speed_10m",
+    }, signal);
+    out.forEach((g, i) => groundCache.set(key(missing[i]), g.elevation));
+  }
+  return cells.map(d => groundCache.get(key(d)));
+}
+
+// Wind by height above sea level, from the 10 m and 120 m winds and the pressure levels above the model's ground
+function profile(get, ground) {
+  const pts = [];
+  const add = (z, v, d) => { if (ok(z) && ok(v) && ok(d)) pts.push([z, v, d]); };
+  add(ground + 10, get("wind_speed_10m"), get("wind_direction_10m"));
+  add(ground + 120, get("wind_speed_120m"), get("wind_direction_120m"));
+  for (const l of LEVELS) {
+    const z = get(`geopotential_height_${l}hPa`);
+    if (z > ground + 200) add(z, get(`wind_speed_${l}hPa`), get(`wind_direction_${l}hPa`));
+  }
+  pts.sort((a, b) => a[0] - b[0]);
+  return z => {
+    if (!pts.length || z < ground - 100 || z > pts[pts.length - 1][0]) return null;
+    const i = pts.findIndex(p => p[0] >= z);
+    if (i <= 0) return { speed: pts[0][1], dir: pts[0][2] };
+    const [a, b] = [pts[i - 1], pts[i]], k = (z - a[0]) / (b[0] - a[0]);
+    const turn = ((b[2] - a[2]) % 360 + 540) % 360 - 180;
+    return { speed: a[1] + (b[1] - a[1]) * k, dir: (a[2] + turn * k + 360) % 360 };
+  };
+}
+function windAt(t, get, ground, alt) {
+  const at = profile(get, ground);
+  const s10 = get("wind_speed_10m"), g10 = get("wind_gusts_10m"), d10 = get("wind_direction_10m");
+  const raised = alt - ground > 100;
+  const w = raised ? at(alt) : { speed: s10, dir: d10 };
+  const speed = w ? w.speed : null;
+  // The model only gives gusts near its ground. For a raised launch, take that gust or the launch wind plus
+  // the same gap, whichever is higher, with the added gap held to 40% of the wind (a usual gust factor over land).
+  const gust = !raised ? g10 : ok(speed) && ok(g10) && ok(s10) ? Math.max(g10, speed + Math.min(Math.max(0, g10 - s10), 0.4 * speed)) : null;
+  const gap = ok(speed) && ok(gust) ? Math.max(0, gust - speed) : null;
+  return { t, at, temp: get("temperature_2m"), speed, dir: w ? w.dir : null, gust, gap, s10, d10 };
+}
+
+async function fetchWind(places, signal, full) {
+  const params = {
+    latitude: places.map(p => p.lat).join(), longitude: places.map(p => p.lon).join(),
+    current: WIND_VARS.join(), timezone: "auto", timeformat: "unixtime", wind_speed_unit: "kmh",
+    cell_selection: "land", // picks a nearby cell at a similar height to the launch
+  };
+  if (places.every(p => ok(p.alt))) params.elevation = places.map(p => p.alt).join();
+  if (full) { params.hourly = [...WIND_VARS, ...SKY_VARS].join(); params.forecast_days = 7; }
+  const cells = await forecast(params, signal);
+  const grounds = await modelGrounds(cells, signal);
+  return cells.map((d, n) => {
+    const c = clock(d.timezone), ground = grounds[n], alt = ok(places[n].alt) ? places[n].alt : d.elevation;
+    const out = { clock: c, tz: d.timezone, ground, alt, raised: alt - ground > 100, grid: [d.latitude, d.longitude], now: windAt(d.current.time, k => d.current[k], ground, alt) };
+    if (full) {
+      const H = d.hourly;
+      out.hours = H.time.map((t, i) => {
+        const get = k => H[k] ? H[k][i] : null, next = k => H[k] ? H[k][i + 1] : null;
+        const T = get("temperature_2m"), Td = get("dew_point_2m"), blh = get("boundary_layer_height");
+        return Object.assign(windAt(t, get, ground, alt), {
+          key: c.key(t),
+          light: get("is_day") === 1 && next("is_day") !== 0, // the whole hour is in daylight
+          rain: get("precipitation"),
+          wet: [get("precipitation"), next("precipitation")].some(v => v > 0.1), // rain totals cover the hour before
+          cape: get("cape"), code: get("weather_code"), cloud: get("cloud_cover"), low: get("cloud_cover_low"),
+          top: ok(blh) ? ground + blh : null,
+          base: ok(T) && ok(Td) ? d.elevation + 125 * Math.max(0, T - Td) : null, // about 125 m per °C of spread
+        });
+      });
+    }
+    return out;
+  });
+}
+
+let request = null;
+const explain = (err, signal) => !navigator.onLine ? tx("You appear to be offline.")
+  : signal.aborted ? tx("The weather service took too long to answer.")
+  : err instanceof TypeError ? tx("The weather service could not be reached. Check your connection.")
+  : err.message;
+async function load(place, { recenter = true, refresh = false } = {}) {
+  place = favOf(place) || cleanPlace(place);
+  if (request) request.abort();
+  const ctrl = request = new AbortController();
+  const timer = setTimeout(() => ctrl.abort("timeout"), 20000);
+  $("app").classList.add("loading");
+  try {
+    const [wind] = await fetchWind([place], ctrl.signal, true);
+    if (request !== ctrl) return;
+    state.wind = wind;
+    state.place = place;
+    // Keep the chosen day when switching between places, so sites can be compared
+    if (!wind.hours.some(x => x.key === state.day)) state.day = null;
+    state.fetchedAt = Date.now();
+    writeStore("wind.place", place);
+    if (!keepNotice) $("banner").hidden = true;
+    keepNotice = false;
+    $("app").classList.remove("empty");
+    render();
+    if (inTurkey()) findMgmArea(place);
+    showOnMap(recenter);
+  } catch (err) {
+    if (request !== ctrl) return; // replaced by a newer request
+    const old = refresh && state.wind ? " " + tx("Still showing values from {t}.", { t: state.wind.clock.hm(state.wind.now.t) }) : "";
+    notice(`${tx("Couldn't load wind for {name}.", { name: shownName(place) })} ${explain(err, ctrl.signal)}${old}`, tx("Try again"), () => load(place, { recenter, refresh }));
+  } finally {
+    clearTimeout(timer);
+    if (request === ctrl) { request = null; $("app").classList.remove("loading"); }
+  }
+}
+let noticeAction = null, keepNotice = false;
+function notice(text, label, action, info) {
+  $("bannerText").textContent = text;
+  $("banner").classList.toggle("info", !!info);
+  noticeAction = action || null;
+  $("retry").hidden = !action;
+  $("retry").textContent = label || "";
+  $("banner").hidden = false;
+}
+$("retry").onclick = () => noticeAction && noticeAction();
+
+let favRequest = null, favsAt = 0;
+async function loadFavs() {
+  renderFavs();
+  if (favRequest) favRequest.abort();
+  favRequest = null;
+  if (!state.favs.length) return;
+  const ctrl = favRequest = new AbortController(), list = state.favs.slice();
+  const timer = setTimeout(() => ctrl.abort("timeout"), 20000);
+  favsAt = Date.now();
+  try {
+    const winds = await fetchWind(list.map(f => ({ ...f, alt: ok(f.alt) ? f.alt : 0 })), ctrl.signal, false);
+    if (favRequest !== ctrl) return;
+    state.favWind = Object.fromEntries(winds.map((w, i) => [placeId(list[i]), w.now]));
+  } catch {
+    if (favRequest !== ctrl) return;
+    state.favWind = {}; // the buttons still work without a preview
+  } finally { clearTimeout(timer); }
+  favRequest = null;
+  renderFavs();
+}
+
+function refreshIfStale() {
+  if (document.hidden) return;
+  if (state.place && !request && Date.now() - state.fetchedAt >= REFRESH_MS) load(state.place, { recenter: false, refresh: true });
+  if (state.favs.length && !favRequest && Date.now() - favsAt >= REFRESH_MS) loadFavs();
+}
+setInterval(refreshIfStale, 30000);
+document.addEventListener("visibilitychange", refreshIfStale);
+addEventListener("online", refreshIfStale);
+
+// ---------- Checking an hour against the limits ----------
+const REASON = { // English keys for tx()
+  wind: "wind strength", gust: "gusts", gap: "the gap between wind and gusts", back: "wind over the back", cross: "crosswind",
+  aloft: "wind above launch reaching trim speed", rain: "rain", storm: "thunderstorm risk", cloud: "cloud at launch height", nodata: "missing data",
+};
+const reasons = list => [...list].map(k => tx(REASON[k])).join(", ");
+const stormLevel = x => x.code >= 95 || x.cape >= 1000 ? "High" : x.cape >= 300 ? "Some" : ok(x.cape) || ok(x.code) ? "Low" : null;
+function warnings(x) {
+  const L = state.limits, alt = state.wind.alt, out = new Set();
+  if (!ok(x.speed) || !ok(x.gust)) out.add("nodata");
+  const face = x.speed >= CALM ? launchState(x.dir, state.place.dirs) : null;
+  if (face === "back" || face === "cross") out.add(face);
+  if (x.wet) out.add("rain");
+  if (stormLevel(x) === "High") out.add("storm");
+  if (x.code === 45 || x.code === 48 || (x.low >= 70 && ok(x.base) && x.base <= alt)) out.add("cloud");
+  if (L) {
+    if (x.speed > L.wind) out.add("wind");
+    if (x.gust > L.gust) out.add("gust");
+    if (x.gap > L.gap) out.add("gap");
+    if (ok(L.trim)) for (let z = alt; z <= alt + 1000; z += 250) { const w = x.at(z); if (w && w.speed >= L.trim) out.add("aloft"); }
+  }
+  return out;
+}
+const fits = x => !!state.limits && x.light && warnings(x).size === 0;
+
+// ---------- Days ----------
+function dayInfo(key) {
+  const { hours, now } = state.wind;
+  const light = hours.filter(x => x.key === key && x.light);
+  const left = light.filter(x => x.t + 3600 > now.t);
+  return { key, light, left, use: left.length ? left : light, over: light.length > 0 && !left.length };
+}
+const dayKeys = () => [...new Set(state.wind.hours.map(x => x.key))];
+const currentDay = () => state.day ?? dayKeys().find(k => dayInfo(k).left.length) ?? dayKeys()[0];
+const dayName = (key, inline) => {
+  const c = state.wind.clock, today = c.key(state.wind.now.t), first = state.wind.hours.find(x => x.key === key);
+  return key === today ? tx(inline ? "today" : "Today") : c.long(first.t);
+};
+const maxBy = (list, f) => list.filter(x => ok(f(x))).reduce((a, b) => a && f(a) >= f(b) ? a : b, null);
+
+// ---------- Compass ----------
+const arcPoint = (r, deg) => `${(150 + r * Math.sin(deg * Math.PI / 180)).toFixed(2)} ${(150 - r * Math.cos(deg * Math.PI / 180)).toFixed(2)}`;
+(function buildDial() {
+  const svg = $("dial");
+  svg.append(s("circle", { cx: 150, cy: 150, r: 108, fill: "none", stroke: "var(--grid)" }), s("g", { id: "faceArc" }));
+  for (let a = 0; a < 360; a += 10) {
+    const major = a % 30 === 0;
+    svg.append(s("line", { x1: 150, y1: 42, x2: 150, y2: major ? 54 : 48, stroke: major ? "var(--ink-2)" : "var(--axis)", "stroke-width": major ? 1.5 : 1, transform: `rotate(${a} 150 150)` }));
+    if (major) {
+      const r = a * Math.PI / 180, card = a % 90 === 0;
+      svg.append(s("text", { x: 150 + 129 * Math.sin(r), y: 150 - 129 * Math.cos(r), class: card ? "card-pt" : null }, card ? "NESW"[a / 90] : String(a)));
+    }
+  }
+  // Drawn for a wind from the north: the head enters at the source, the tail leaves opposite.
+  svg.append(s("g", { id: "needle" }, [
+    s("path", { d: "M150 98L134 60L150 68L166 60Z", fill: "var(--wind)", stroke: "var(--wind)", "stroke-width": 2, "stroke-linejoin": "round" }),
+    s("line", { x1: 150, y1: 206, x2: 150, y2: 240, stroke: "var(--wind)", "stroke-width": 4, "stroke-linecap": "round" }),
+  ]));
+  svg.append(s("text", { x: 150, y: 146, class: "hero", id: "hero" }), s("text", { x: 150, y: 186, class: "unit", id: "heroUnit" }));
+})();
+let needleAngle = 0;
+function turnNeedle(deg) {
+  needleAngle += ((deg - needleAngle) % 360 + 540) % 360 - 180; // shortest way round
+  $("needle").style.transform = `rotate(${needleAngle}deg)`;
+}
+
+// ---------- Rendering ----------
+function render() {
+  renderFavs();
+  if (!state.wind) return;
+  renderPlace(); renderDay(); renderChart();
+}
+function renderDay() { renderNow(); renderDays(); renderPlan(); }
+
+function renderFavs() {
+  $("favs").hidden = $("exportFavs").hidden = !state.favs.length;
+  $("favs").replaceChildren(...state.favs.map(f => {
+    const w = state.favWind[placeId(f)], here = state.place && placeId(f) === placeId(state.place);
+    const face = w && w.speed >= CALM ? launchState(w.dir, f.dirs) : null;
+    const b = h("button", { type: "button", class: "fav", "aria-current": here ? "true" : null }, [
+      h("span", { class: "n" }, `★ ${shownName(f)}`),
+      h("span", { class: "small muted" }, w && ok(w.speed) ? [ok(w.dir) ? arrow(w.dir) : "", `${tx("{a}, gusts {b}", { a: num(w.speed), b: spd(w.gust) })}${face ? ` · ${tx(FACE_LABEL[face])}` : ""}`] : tx("No preview yet")),
+    ]);
+    b.onclick = () => load(f);
+    return b;
+  }));
+  showFavPins();
+}
+
+function kmBetween([a, b], [c, d]) {
+  const r = Math.PI / 180;
+  const x = Math.sin((c - a) * r / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin((d - b) * r / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(x));
+}
+function renderPlace() {
+  const { now, clock: c, tz, grid, ground, alt, raised } = state.wind, p = state.place, fav = !!favOf(p);
+  $("placeName").textContent = shownName(p);
+  $("placeMeta").textContent = [p.region, tx(ok(p.alt) ? "Launch at {z}" : "Ground at {z}", { z: metres(alt) }), tx("values for {t} local time ({zone})", { t: c.hm(now.t), zone: zoneName(tz) })].filter(Boolean).join(" · ");
+  $("saveFav").hidden = fav;
+  $("openSetup").hidden = !fav;
+  renderMgm();
+  const off = kmBetween([p.lat, p.lon], grid), diff = Math.round(alt - ground);
+  const height = raised ? tx("The model's ground there is {a}, which is {b} below launch, so wind is taken at launch height instead.", { a: metres(ground), b: metres(diff) })
+    : diff < -100 ? tx("The model's ground there is {a}, which is {b} above launch, so treat these values as rough.", { a: metres(ground), b: metres(-diff) })
+    : tx("The model's ground there is {a}, close to this height.", { a: metres(ground) });
+  $("mapNote").textContent = `${tx("Click the map to pick another spot. Forecast point: {n} km away.", { n: off < 1 ? tx("less than 1") : Math.round(off) })} ${height}`;
+}
+
+// ---------- Link to the Turkish State Meteorological Service (MGM) ----------
+// MGM lists its forecasts by province and district, so the point is looked up by name first.
+const mgmAreas = new Map(); // place id -> { il, ilce }, or null while loading or unknown
+function inTurkey() {
+  const { lat, lon } = state.place, { tz } = state.wind;
+  return tz === "Europe/Istanbul" || (tz.startsWith("Etc/") && lat > 35.5 && lat < 42.5 && lon > 25.5 && lon < 45); // or just off its coast
+}
+async function findMgmArea(p) {
+  const id = placeId(p);
+  if (mgmAreas.has(id)) return;
+  mgmAreas.set(id, null);
+  try {
+    const d = await getJSON("https://photon.komoot.io/reverse?" + new URLSearchParams({ lat: p.lat.toFixed(3), lon: p.lon.toFixed(3), limit: 1, lang: "default" }));
+    const a = d.features && d.features[0] && d.features[0].properties;
+    if (a && a.countrycode === "TR" && a.state) mgmAreas.set(id, { il: a.state, ilce: a.city && a.city !== a.state ? a.city : null });
+  } catch { mgmAreas.delete(id); } // tried again on the next load; until then the link opens MGM's own search page
+  if (state.place && placeId(state.place) === id) renderMgm();
+}
+function renderMgm() {
+  const link = $("mgm");
+  link.hidden = !inTurkey();
+  if (link.hidden) return;
+  const area = mgmAreas.get(placeId(state.place));
+  link.href = "https://www.mgm.gov.tr/tahmin/il-ve-ilceler.aspx" + (area ? `?il=${encodeURIComponent(area.il)}${area.ilce ? `&ilce=${encodeURIComponent(area.ilce)}` : ""}` : "");
+  link.textContent = `${tx("MGM forecast")}${area ? `: ${area.ilce || area.il}` : ""} ↗`;
+  link.title = tx("Opens the Turkish State Meteorological Service website in a new tab");
+}
+
+function renderNow() {
+  const { now, clock: c, hours, alt, raised } = state.wind, p = state.place;
+  const steady = now.speed >= CALM && ok(now.dir), face = steady ? launchState(now.dir, p.dirs) : null;
+  document.title = ok(now.speed) ? `${spd(now.speed)} ${steady ? point(now.dir) : ""} · ${shownName(p)}` : `${tx("Wind")} · ${shownName(p)}`;
+  $("hero").textContent = num(now.speed);
+  $("heroUnit").textContent = unitLabel();
+  $("needle").style.display = steady ? "" : "none";
+  if (steady) turnNeedle(now.dir);
+  $("faceArc").replaceChildren(...(p.dirs.length ? faceGroups(p.dirs) : []).map(([i, n]) => n === 8
+    ? s("circle", { cx: 150, cy: 150, r: 111, fill: "none", stroke: "var(--good)", "stroke-width": 6 })
+    : s("path", { d: `M${arcPoint(111, i * 45 - 22.5)}A111 111 0 ${n > 4 ? 1 : 0} 1 ${arcPoint(111, (i + n - 1) * 45 + 22.5)}`, fill: "none", stroke: "var(--good)", "stroke-width": 6 })));
+  $("bearing").textContent = steady ? fromBearing(now.dir) : ok(now.speed) ? tx("Calm") : tx("No data");
+  $("bearingNote").textContent = raised ? tx("Estimated at launch height. Near the model's ground: {v}.", { v: spd(now.s10) + (ok(now.d10) ? ` ${from(now.d10)}` : "") })
+    : steady ? tx("Blowing toward {b}", { b: bearing((now.dir + 180) % 360) }) : "";
+  $("dial").setAttribute("aria-label", `${tx("Wind now")}: ${spd(now.speed)}${steady ? `. ${fromBearing(now.dir)}` : ""}${p.dirs.length ? `. ${tx("Launch works with wind from {d}", { d: facesText(p.dirs) })}` : ""}`);
+
+  const withUnit = (el, text) => el.replaceChildren(text + " ", h("small", {}, unitLabel()));
+  withUnit($("gustV"), num(now.gust));
+  $("gustN").textContent = ok(now.gust) && ok(now.speed) ? tx(raised ? "{v} above the steady wind, estimated" : "{v} above the steady wind", { v: `${between(now.gust, now.speed)} ${unitLabel()}` }) : "";
+  $("faceV").textContent = !p.dirs.length ? tx("Not set") : face ? tx(FACE_LABEL[face]) : tx("Calm");
+  $("faceV").className = face === "back" || face === "cross" ? "v warn" : "v";
+  $("faceN").textContent = p.dirs.length ? tx("Works with wind from {d}", { d: facesText(p.dirs) }) : favOf(p) ? tx("Add the directions in Launch setup.") : tx("Save this place to add the directions it works with.");
+
+  $("tempV").textContent = ok(now.temp) ? `${temp(now.temp)}C` : "–";
+  const temps = dayInfo(currentDay()).use.map(x => x.temp).filter(ok), when = dayName(currentDay());
+  $("tempN").textContent = temps.length ? tx("{day}, in daylight: {a} to {b}", { day: when, a: temp(Math.min(...temps)), b: temp(Math.max(...temps)) }) : "";
+
+  const up = now.at(alt + 500);
+  $("highL").textContent = tx(ok(p.alt) ? "500 m above launch now ({z})" : "500 m above ground now ({z})", { z: metres(alt + 500) });
+  if (up) { withUnit($("highV"), num(up.speed)); $("highN").textContent = fromBearing(up.dir); }
+  else { $("highV").textContent = "–"; $("highN").textContent = tx("No data at this height"); }
+
+  const next = hours.filter(x => x.t > now.t && ok(x.speed)).slice(0, 6);
+  if (next.length) {
+    const sp = next.map(x => x.speed), lo = num(Math.min(...sp)), hi = num(Math.max(...sp)), last = next[next.length - 1], g = maxBy(next, x => x.gust);
+    withUnit($("nextV"), lo === hi ? lo : `${lo}–${hi}`);
+    $("nextN").textContent = [g && tx("Gusts up to {v}.", { v: spd(g.gust) }), ok(last.dir) && tx("{from} by {t}.", { from: lang === "tr" ? from(last.dir) : upper(from(last.dir)), t: c.hm(last.t) })].filter(Boolean).join(" ");
+  } else { $("nextV").textContent = "–"; $("nextN").textContent = ""; }
+}
+
+function renderDays() {
+  const { clock: c, now, hours } = state.wind, today = c.key(now.t), chosen = currentDay();
+  $("days").replaceChildren(...dayKeys().map(key => {
+    const d = dayInfo(key), top = maxBy(d.use, x => x.speed), g = maxBy(d.use, x => x.gust), n = d.left.filter(fits).length;
+    const fit = d.over ? tx("Daylight over") : !d.light.length ? tx("No daylight") : !state.limits ? "" : n ? tx("✓ Fits for {n} h", { n }) : tx("✕ No hours fit");
+    const btn = h("button", { type: "button", class: "day", "aria-pressed": String(key === chosen) }, [
+      h("span", { class: "d" }, [key === today ? tx("Today") : c.wd(hours.find(x => x.key === key).t), top && ok(top.dir) ? arrow(top.dir) : ""]),
+      h("span", { class: "w" }, top ? num(top.speed) : "–"),
+      h("span", { class: "small muted" }, tx("Gusts {v}", { v: g ? num(g.gust) : "–" })),
+      h("span", { class: "small muted" }, top ? tx("{p} at {t}", { p: ok(top.dir) ? point(top.dir) : "–", t: c.hm(top.t) }) : tx("No data")),
+      ...(fit ? [h("span", { class: "small fit" }, fit)] : []),
+    ]);
+    btn.onclick = () => {
+      state.day = key; state.week = false;
+      renderDay(); renderChart();
+      $("days").querySelector("[aria-pressed=true]").focus({ preventScroll: true });
+    };
+    return btn;
+  }));
+}
+
+function renderPlan() {
+  const key = currentDay(), d = dayInfo(key), list = d.use, { clock: c, alt, raised } = state.wind, p = state.place, L = state.limits;
+  $("planTitle").textContent = tx("{day}, hour by hour", { day: dayName(key) });
+  if (!list.length) { $("plan").replaceChildren(); $("planNote").textContent = tx("There are no full daylight hours on this day."); return; }
+  const flags = new Map(list.map(x => [x, warnings(x)]));
+  const row = (label, cell, bad) => h("tr", {}, [h("th", { scope: "row" }, label), ...list.map(x => {
+    const v = cell(x), td = v && v.nodeName === "TD" ? v : h("td", {}, v), hit = bad && bad.some(r => flags.get(x).has(r));
+    if (hit) { td.classList.add("over"); td.append(h("span", { class: "sr" }, tx(" warning"))); }
+    return td;
+  })]);
+  const group = text => h("tr", { class: "group" }, h("th", { scope: "colgroup", colspan: list.length + 1 }, h("span", {}, text)));
+  const aloft = [];
+  for (let z = Math.min(4000, Math.max(3000, Math.floor((alt + 1500) / 500) * 500)); z > alt + 100; z -= 500) aloft.push(z);
+  const rows = [
+    group(tx("At launch, wind in {u}", { u: unitLabel() })),
+    ...(L ? [row(tx("Fits your limits"), x => h("td", { class: "mark", title: reasons(flags.get(x)) || null }, [h("span", { "aria-hidden": "true" }, fits(x) ? "✓" : "✕"), h("span", { class: "sr" }, fits(x) ? tx("Yes") : `${tx("No")}: ${reasons(flags.get(x))}`)]))] : []),
+    row(tx("Direction"), x => ok(x.dir) ? h("td", {}, [arrow(x.dir), h("div", { class: "small" }, point(x.dir))]) : "–"),
+    ...(p.dirs.length ? [row(tx("On the hill?"), x => { const f = x.speed >= CALM ? launchState(x.dir, p.dirs) : null; return f ? tx({ on: "On", cross: "Cross", back: "Back" }[f]) : "–"; }, ["cross", "back"])] : []),
+    row(tx("Wind"), x => h("td", { class: "strong" }, num(x.speed)), ["wind"]),
+    row(tx("Gusts"), x => num(x.gust), ["gust"]),
+    row(tx("Gap"), x => ok(x.gap) ? between(x.gust, x.speed) : "–", ["gap"]),
+    row(tx("Temperature (°C)"), x => temp(x.temp)),
+    ...(aloft.length ? [group(tx("Wind aloft, {u}, by height above sea level", { u: unitLabel() })), ...aloft.map(z => row(metres(z), x => {
+      const w = x.at(z);
+      if (!w) return "–";
+      const td = h("td", { class: "cell", style: `--p:${Math.round(Math.min(1, w.speed / 70) * 60)}%` }, [arrow(w.dir), h("span", {}, num(w.speed)), h("span", { class: "sr" }, ` ${from(w.dir)}`)]);
+      if (L && ok(L.trim) && w.speed >= L.trim) { td.classList.add("over"); td.append(h("span", { class: "sr" }, tx(" at or above trim speed"))); }
+      return td;
+    }))] : []),
+    group(tx("Thermals and weather")),
+    row(tx("Thermal top (m)"), x => ok(x.top) ? about(x.top).toLocaleString(locale()) : "–"),
+    row(tx("Cloud base (m)"), x => ok(x.base) ? about(x.base).toLocaleString(locale()) : "–", ["cloud"]),
+    row(tx("Cloud cover (%)"), x => ok(x.cloud) ? String(x.cloud) : "–"),
+    row(tx("Rain (mm)"), x => ok(x.rain) ? dec(x.rain.toFixed(1)) : "–", ["rain"]),
+    row(tx("Storm risk"), x => stormLevel(x) ? tx(stormLevel(x)) : "–", ["storm"]),
+  ];
+  $("plan").replaceChildren(h("thead", {}, h("tr", {}, [h("th", { scope: "row" }, tx("Local time")), ...list.map(x => h("th", { scope: "col" }, c.hm(x.t)))])), h("tbody", {}, rows));
+  $("planNote").textContent = [
+    !L ? "Enter your limits under My limits to mark the hours that fit." : !p.dirs.length && "Wind direction is not checked, because this place has no launch directions set.",
+    "Thermal top and cloud base are estimates above sea level; the base only matters if cumulus forms. Storm risk comes from forecast thunderstorms and the energy available for them (CAPE).",
+    L && "Hours with rain, high storm risk, cloud at launch height, or wind off the hill never count as fitting.",
+    raised && "Gusts are estimated, because the model only gives them near its own ground: the higher of that gust and the launch wind plus up to 40%.",
+  ].filter(Boolean).map(text => tx(text)).join(" ");
+}
+
+// ---------- Hourly chart ----------
+let view = null; // what the hover layer needs from the last drawing
+function niceStep(max) {
+  const raw = max / 4, mag = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 5, 10].map(m => m * mag).find(v => v >= raw);
+}
+$("chartRange").onclick = () => { state.week = !state.week; renderChart(); };
+function renderChart() {
+  const { hours, clock: c, now } = state.wind, box = $("chart"), week = state.week;
+  const data = week ? hours : hours.filter(x => x.key === currentDay());
+  const title = tx("Wind at launch, {day}", { day: week ? tx("7 days") : dayName(currentDay(), true) });
+  $("chartTitle").textContent = `${title} (${unitLabel()})`;
+  $("chartRange").textContent = tx(week ? "Show selected day" : "Show all 7 days");
+  $("fitKey").hidden = !state.limits;
+  if (!box.clientWidth) return;
+
+  const W = box.clientWidth, H = 300, L = 34, R = 48, T = 22, B = 66;
+  const values = data.flatMap(x => [x.speed, x.gust]).filter(ok).map(conv);
+  const step = niceStep(Math.max(...values, conv(10)));
+  const top = Math.ceil(Math.max(...values, conv(10)) / step) * step;
+  const t0 = data[0].t, t1 = data[data.length - 1].t;
+  const X = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const Y = v => H - B - v / top * (H - T - B);
+  const svg = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" });
+
+  // Joined blocks of hours: night behind the plot, fitting hours as a band under it
+  const blocks = (test, y, height, fill) => {
+    let from = null;
+    data.forEach((x, i) => {
+      if (test(x) && from == null) from = x.t;
+      const end = i === data.length - 1;
+      if (from != null && (!test(x) || end)) {
+        const a = X(from), b = X(Math.min(t1, test(x) ? x.t + 3600 : x.t));
+        if (b > a) svg.append(s("rect", { x: a, y, width: b - a, height, fill }));
+        from = null;
+      }
+    });
+  };
+  blocks(x => !x.light, T, H - T - B, "var(--night)");
+  if (state.limits) blocks(fits, H - B + 3, 6, "var(--good)");
+
+  for (let i = 0; i * step <= top + 1e-9; i++) {
+    const v = i * step;
+    svg.append(
+      s("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: i ? "var(--grid)" : "var(--axis)" }),
+      s("text", { x: L - 8, y: Y(v) + 4, "text-anchor": "end" }, dec(+v.toFixed(2))));
+  }
+  if (!week) {
+    const every = (W - L - R) / data.length > 24 ? 2 : 4;
+    data.forEach((x, i) => { if (i % every === 0) svg.append(s("text", { x: X(x.t), y: H - 8, "text-anchor": "middle" }, c.hm(x.t))); });
+  } else {
+    const starts = data.filter((x, i) => !i || x.key !== data[i - 1].key);
+    starts.forEach((x, i) => {
+      const end = i + 1 < starts.length ? starts[i + 1].t : t1;
+      if (i) svg.append(s("line", { x1: X(x.t), x2: X(x.t), y1: T, y2: H - B + 44, stroke: "var(--grid)" }));
+            svg.append(s("text", { x: (X(x.t) + X(end)) / 2, y: H - 8, "text-anchor": "middle" }, W < 560 ? c.wdOnly(x.t) : c.wd(x.t)));
+    });
+  }
+
+  // Direction arrows, thinned out so they never touch
+  const perHour = (W - L - R) / (data.length - 1);
+  const every = [1, 2, 3, 4, 6, 8, 12, 24].find(n => n * perHour >= 24) || 24;
+  data.forEach((x, i) => {
+    if (i % every !== (week ? Math.floor(every / 2) : 0) || !ok(x.dir)) return;
+    svg.append(s("path", { d: "M0 -7V7M-4 3L0 7L4 3", fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round", transform: `translate(${X(x.t)} ${H - B + 28}) rotate(${x.dir})` }));
+  });
+
+  // Runs of consecutive valid hours, so a missing value leaves a gap
+  const runs = field => data.reduce((acc, x) => { ok(x[field]) ? acc[acc.length - 1].push(x) : acc.push([]); return acc; }, [[]]).filter(r => r.length);
+  const path = (run, field) => run.map((x, i) => `${i ? "L" : "M"}${X(x.t).toFixed(1)} ${Y(conv(x[field])).toFixed(1)}`).join("");
+  for (const r of runs("speed")) svg.append(s("path", { d: `${path(r, "speed")}L${X(r[r.length - 1].t)} ${Y(0)}L${X(r[0].t)} ${Y(0)}Z`, fill: "var(--wind)", "fill-opacity": .1 }));
+  for (const [field, color] of [["gust", "var(--gust)"], ["speed", "var(--wind)"]]) {
+    for (const r of runs(field)) svg.append(s("path", { d: path(r, field), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  }
+
+  // Name the lines at their right end when there is room for both
+  const end = data[data.length - 1];
+  if (ok(end.speed) && ok(end.gust) && Y(conv(end.speed)) - Y(conv(end.gust)) >= 15) {
+    svg.append(s("text", { x: W - R + 8, y: Y(conv(end.speed)) + 4 }, tx("Wind")), s("text", { x: W - R + 8, y: Y(conv(end.gust)) + 4 }, tx("Gusts")));
+  }
+  const nowX = now.t >= t0 && now.t <= t1 ? X(now.t) : null;
+  if (nowX != null) {
+    svg.append(
+      s("line", { x1: nowX, x2: nowX, y1: T - 4, y2: H - B, stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "6 4" }),
+      s("text", { x: nowX, y: T - 9, "text-anchor": nowX < L + 16 ? "start" : "middle" }, tx("Now")));
+  }
+  // Label only the strongest gust
+  const g = maxBy(data, x => x.gust);
+  if (g) {
+    const gx = X(g.t), gy = Y(conv(g.gust));
+    svg.append(s("circle", { cx: gx, cy: gy, r: 4, fill: "var(--gust)", stroke: "var(--surface)", "stroke-width": 2 }));
+    if (nowX == null || Math.abs(gx - nowX) > 34 || gy > T + 14) {
+      svg.append(s("text", { x: Math.min(Math.max(gx, L + 14), W - R - 6), y: gy - 9, "text-anchor": "middle", style: "fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--surface);stroke-width:3px" }, num(g.gust)));
+    }
+    box.setAttribute("aria-label", `${title}. ${tx("Strongest gust {v}, {t}. Use the left and right arrow keys to read each hour.", { v: spd(g.gust), t: `${c.wd(g.t)} ${c.hm(g.t)}` })}`);
+  }
+  const cross = s("g", { visibility: "hidden" }, [
+    s("line", { y1: T, y2: H - B, stroke: "var(--ink-2)" }),
+    s("circle", { r: 4, fill: "var(--gust)", stroke: "var(--surface)", "stroke-width": 2 }),
+    s("circle", { r: 4, fill: "var(--wind)", stroke: "var(--surface)", "stroke-width": 2 }),
+  ]);
+  svg.append(cross);
+  const tip = h("div", { id: "tip", "aria-live": "polite" });
+  tip.hidden = true;
+  box.replaceChildren(svg, tip);
+  view = { data, X, Y, W, L, R, cross, tip, i: -1 };
+  if ($("tableWrap").open) renderTable();
+}
+function verdict(x) {
+  if (!state.limits) return null;
+  if (!x.light) return tx("Dark");
+  return fits(x) ? `✓ ${tx("Fits your limits")}` : `✕ ${reasons(warnings(x))}`;
+}
+function inspect(i) {
+  const { data, X, Y, W, cross, tip } = view, x = data[i], c = state.wind.clock, px = X(x.t);
+  view.i = i;
+  const [line, gDot, wDot] = cross.children;
+  put(line, { x1: px, x2: px });
+  for (const [dot, v] of [[gDot, x.gust], [wDot, x.speed]]) {
+    dot.style.display = ok(v) ? "" : "none";
+    if (ok(v)) put(dot, { cx: px, cy: Y(conv(v)) });
+  }
+  cross.setAttribute("visibility", "visible");
+  const row = (color, value, label) => h("div", {}, [h("i", { style: `background:${color}` }), h("b", {}, value), h("span", { class: "muted" }, label)]);
+  const v = verdict(x);
+  tip.replaceChildren(
+    h("div", { class: "muted" }, `${c.wd(x.t)}, ${c.hm(x.t)}`),
+    row("var(--gust)", spd(x.gust), tx("gusts")), row("var(--wind)", spd(x.speed), tx("wind")),
+    h("div", {}, [ok(x.dir) ? arrow(x.dir) : "", h("span", {}, fromBearing(x.dir))]),
+    h("div", {}, `${temp(x.temp)}C`),
+    ...(v ? [h("div", { class: "verdict" }, v)] : []));
+  tip.hidden = false;
+  const w = tip.offsetWidth;
+  tip.style.left = `${Math.max(0, px + 14 + w > W ? px - 14 - w : px + 14)}px`;
+}
+function endInspect() {
+  if (!view) return;
+  view.cross.setAttribute("visibility", "hidden"); view.tip.hidden = true; view.i = -1;
+}
+$("chart").addEventListener("pointermove", e => {
+  if (!view) return;
+  const { W, L, R, data } = view, x = e.clientX - $("chart").getBoundingClientRect().left;
+  inspect(Math.min(data.length - 1, Math.max(0, Math.round((x - L) / (W - L - R) * (data.length - 1)))));
+});
+$("chart").addEventListener("pointerleave", endInspect);
+$("chart").addEventListener("blur", endInspect);
+$("chart").addEventListener("keydown", e => {
+  if (!view) return;
+  const n = view.data.length - 1;
+  const first = Math.max(0, view.data.findIndex(x => x.t >= state.wind.now.t));
+  const to = { ArrowRight: view.i < 0 ? first : Math.min(n, view.i + 1), ArrowLeft: view.i < 0 ? first : Math.max(0, view.i - 1), Home: 0, End: n }[e.key];
+  if (e.key === "Escape") return endInspect();
+  if (to === undefined) return;
+  e.preventDefault(); inspect(to);
+});
+function renderTable() {
+  const c = state.wind.clock;
+  const heads = [tx("Local time"), `${tx("Wind")} (${unitLabel()})`, `${tx("Gusts")} (${unitLabel()})`, tx("From"), tx("Temperature (°C)"), ...(state.limits ? [tx("Fits your limits")] : [])];
+  $("table").replaceChildren(h("table", {}, [
+    h("thead", {}, h("tr", {}, heads.map(t => h("th", { scope: "col" }, t)))),
+    h("tbody", {}, view.data.map(x => h("tr", {}, [`${c.wd(x.t)}, ${c.hm(x.t)}`, num(x.speed), num(x.gust), bearing(x.dir), temp(x.temp), ...(state.limits ? [tx(!x.light ? "Dark" : fits(x) ? "✓ Yes" : "✕ No")] : [])].map(t => h("td", {}, t))))),
+  ]));
+}
+$("tableWrap").addEventListener("toggle", () => { if ($("tableWrap").open && view) renderTable(); });
+let chartWidth = 0;
+new ResizeObserver(() => {
+  const w = $("chart").clientWidth;
+  if (state.wind && w && w !== chartWidth) { chartWidth = w; renderChart(); }
+}).observe($("chart"));
+
+// ---------- Map ----------
+let map = null, marker = null, favPins = [];
+// Places picked by coordinates are stored under their English name and shown in the current language
+function coordName(lat, lon, [n, e, so, w] = lang === "tr" ? "KDGB" : "NESW") {
+  return `${Math.abs(lat).toFixed(3)}° ${lat < 0 ? so : n}, ${Math.abs(lon).toFixed(3)}° ${lon < 0 ? w : e}`;
+}
+const shownName = p => p.name === coordName(p.lat, p.lon, "NESW") ? coordName(p.lat, p.lon) : p.name;
+const pointPlace = (lat, lon) => ({ lat: +lat.toFixed(4), lon: +lon.toFixed(4), name: coordName(+lat.toFixed(4), +lon.toFixed(4), "NESW"), region: "" });
+// ---------- Satellite images ----------
+let styleReady = false, reloadStyle = () => {};
+let satOn = readStore("wind.satellite") === true, satLoaded = false, satErrors = 0;
+const satBtn = h("button", { type: "button", class: "map-btn", "aria-pressed": String(satOn) });
+const firstPlace = () => (map.getStyle().layers.find(l => /^(label|place)_other$/.test(l.id)) || {}).id; // where the town names start
+const closeUp = () => satOn ? 13 : terrainOn ? 12 : 8;
+function zoomIn() {
+  if (state.place && map.getZoom() < closeUp() - .5) map.easeTo({ center: [state.place.lon, state.place.lat], zoom: closeUp() });
+}
+function addSatellite() {
+  if (map.getSource("satellite")) return;
+  const places = firstPlace(), layers = map.getStyle().layers;
+  map.addSource("satellite", {
+    type: "raster", tileSize: 256, maxzoom: 18, // many mountains have no images beyond this
+    tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+    attribution: 'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> | Esri, Vantor, Earthstar Geographics, and the GIS User Community',
+  });
+  map.addLayer({ id: "satellite", type: "raster", source: "satellite" }, places);
+  // Names stay on top, in white so they read on any ground
+  for (const l of layers.slice(layers.findIndex(l => l.id === places))) if (l.type === "symbol") {
+    map.setPaintProperty(l.id, "text-color", "#ffffff");
+    map.setPaintProperty(l.id, "text-halo-color", "rgba(0,0,0,.8)");
+    map.setPaintProperty(l.id, "text-halo-width", 1.4);
+  }
+}
+// The photos are a patchwork from different days, so the date is looked up for the middle of the map
+const photoDates = new Map(); // spot and zoom level -> "20250521", or "" when Esri has none
+let photoKey = "", photoTimer = 0;
+const photoLabel = h("div", { id: "satDate", class: "maplibregl-ctrl", "aria-live": "polite" });
+photoLabel.hidden = true;
+function renderPhotoDate() {
+  const line = photoLabel, d = photoDates.get(photoKey);
+  line.hidden = !satOn;
+  line.textContent = photoKey === "far" ? tx("Zoom in to see the photo date")
+    : d === undefined ? tx("Looking up the photo date…")
+    : !d ? tx("Photo date not available here")
+    : tx("Photo at centre: {d}", { d: new Intl.DateTimeFormat(locale(), { dateStyle: "long", timeZone: "UTC" }).format(Date.UTC(d.slice(0, 4), d.slice(4, 6) - 1, d.slice(6))) });
+}
+function updatePhotoDate() {
+  if (!satOn || !map) return;
+  const { lng, lat } = map.getCenter().wrap(), level = Math.min(18, Math.round(map.getZoom()) + 1); // Esri's level for the images on screen
+  const key = photoKey = level < 12 ? "far" : `${lat.toFixed(3)},${lng.toFixed(3)},${level}`; // further out is a different, undated mosaic
+  renderPhotoDate();
+  clearTimeout(photoTimer);
+  if (key === "far" || photoDates.has(key)) return;
+  photoTimer = setTimeout(async () => { // wait until the map has settled
+    let date = "";
+    try {
+      const found = await getJSON("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/identify?" + new URLSearchParams({
+        f: "json", geometry: `${lng},${lat}`, geometryType: "esriGeometryPoint", sr: 4326, layers: "visible:0", tolerance: 0,
+        mapExtent: map.getBounds().toArray().flat().join(), imageDisplay: "450,330,96", returnGeometry: false,
+      }), AbortSignal.timeout(15000));
+      const shown = (found.results || []).map(x => x.attributes).filter(a => +a.MinMapLevel <= level && level <= +a.MaxMapLevel && /^(19|20)\d{6}$/.test(a["DATE (YYYYMMDD)"]));
+      shown.sort((a, b) => a["RESOLUTION (M)"] - b["RESOLUTION (M)"]); // where images overlap, the sharpest is the one shown
+      if (shown.length) date = shown[0]["DATE (YYYYMMDD)"];
+      photoDates.set(key, date);
+    } catch { // not remembered, so moving the map tries again
+      photoDates.set(key, "");
+      if (photoKey === key) renderPhotoDate();
+      photoDates.delete(key);
+      return;
+    }
+    if (photoKey === key) renderPhotoDate();
+  }, 500);
+}
+function setSatellite(on) {
+  satOn = on; satLoaded = false; satErrors = 0;
+  writeStore("wind.satellite", on);
+  satBtn.setAttribute("aria-pressed", String(on));
+  reloadStyle(); // style.load puts back whatever is switched on, in the right order
+  updatePhotoDate(); renderPhotoDate();
+  if (on) zoomIn();
+}
+function satelliteFailed() {
+  if (!satOn || satLoaded || ++satErrors < 3) return; // single missing images are fine
+  setSatellite(false);
+  notice(tx("The satellite images couldn't load. Check your connection and try again."), tx("Try again"), () => { $("banner").hidden = true; setSatellite(true); });
+}
+satBtn.onclick = () => setSatellite(!satOn);
+
+// ---------- Terrain: shaded relief and height lines ----------
+let terrainOn = readStore("wind.terrain") === true, contourTool = null;
+const terrainBtn = h("button", { type: "button", class: "map-btn", "aria-pressed": String(terrainOn) });
+// The height-line library is only fetched the first time terrain is switched on
+function getContourTool() {
+  return contourTool ||= new Promise((resolve, reject) => {
+    const el = h("script", { src: "https://unpkg.com/maplibre-contour@0.2.0/dist/index.min.js", integrity: "sha384-tof7uhq/tluhorxY8y26FzPZxzCsiDFISkCIi6oZjlcL5F0RQoJRlWTT0wdps50A", crossorigin: "" });
+    el.onload = () => {
+      const dem = new mlcontour.DemSource({ url: "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png", encoding: "terrarium", maxzoom: 13, worker: true });
+      dem.setupMaplibre(maplibregl);
+      resolve(dem);
+    };
+    el.onerror = () => { el.remove(); contourTool = null; reject(new Error("contour library")); };
+    document.head.append(el);
+  });
+}
+async function addTerrain() {
+  terrainBtn.setAttribute("aria-busy", "true");
+  try {
+    const dem = await getContourTool();
+    if (!terrainOn || !styleReady || map.getSource("heights")) return;
+    const night = satOn || matchMedia("(prefers-color-scheme: dark)").matches; // pale lines on dark ground
+    const has = id => map.getLayer(id) ? id : undefined;
+    const places = firstPlace(), under = satOn ? places : has("waterway");
+    map.addSource("heights", {
+      type: "vector", maxzoom: 15, attribution: '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain Tiles</a>',
+      // Zoom level: [metres between lines, metres between the bold labelled ones]
+      tiles: [dem.contourProtocolUrl({ thresholds: { 9: [500, 1000], 11: [100, 500], 13: [50, 250], 14: [20, 100] }, contourLayer: "contours", elevationKey: "ele", levelKey: "level", extent: 4096, buffer: 1 })],
+    });
+    // Satellite images already show light and shade, so they only need the height lines
+    if (!satOn) {
+      map.addSource("relief", {
+        type: "raster-dem", tiles: [dem.sharedDemProtocolUrl], encoding: "terrarium", tileSize: 256, maxzoom: 13,
+      });
+      if (night && has("background")) map.setPaintProperty("background", "background-color", "#2b2f31"); // near-black land hides the shading
+      map.addLayer({ id: "relief", type: "hillshade", source: "relief", paint: {
+        "hillshade-exaggeration": night ? .6 : .45, "hillshade-shadow-color": night ? "#000000" : "#4b4438",
+        "hillshade-highlight-color": night ? "#8d9499" : "#ffffff", "hillshade-accent-color": night ? "#0b0b0b" : "#8a7f6d",
+      } }, under);
+      if (has("water")) map.moveLayer("water", under); // the height data includes the sea bed, so keep the sea on top
+    }
+    const land = [">", ["get", "ele"], 0];
+    map.addLayer({ id: "height-lines", type: "line", source: "heights", "source-layer": "contours", filter: land, paint: {
+      "line-color": night ? "#d8cbb0" : "#7a5c34", "line-opacity": ["match", ["get", "level"], 1, satOn ? .9 : .6, satOn ? .45 : .28], "line-width": ["match", ["get", "level"], 1, 1.2, .7],
+    } }, under);
+    map.addLayer({ id: "height-labels", type: "symbol", source: "heights", "source-layer": "contours", filter: ["all", land, [">", ["get", "level"], 0]],
+      layout: { "symbol-placement": "line", "text-field": ["to-string", ["get", "ele"]], "text-font": ["Noto Sans Regular"], "text-size": 11, "symbol-spacing": 120, "text-max-angle": 80 },
+      paint: { "text-color": night ? "#e6dcc6" : "#5f4524", "text-halo-color": night ? "#1c1f20" : "#ffffff", "text-halo-width": 1.4 },
+    }, places);
+  } catch (err) {
+    console.warn("Terrain unavailable:", err);
+    setTerrain(false);
+    notice(tx("The terrain couldn't load. Check your connection and try again."), tx("Try again"), () => { $("banner").hidden = true; setTerrain(true); });
+  } finally { terrainBtn.removeAttribute("aria-busy"); }
+}
+function removeTerrain() {
+  for (const id of ["height-labels", "height-lines", "relief"]) if (map.getLayer(id)) map.removeLayer(id);
+  for (const id of ["heights", "relief"]) if (map.getSource(id)) map.removeSource(id);
+  if (matchMedia("(prefers-color-scheme: dark)").matches && map.getLayer("background")) map.setPaintProperty("background", "background-color", "rgb(12,12,12)");
+}
+function setTerrain(on) {
+  terrainOn = on;
+  writeStore("wind.terrain", on);
+  terrainBtn.setAttribute("aria-pressed", String(on));
+  if (!on) return removeTerrain();
+  if (styleReady) addTerrain(); // otherwise style.load adds it
+  zoomIn(); // slopes only show up close
+}
+terrainBtn.onclick = () => setTerrain(!terrainOn);
+
+(function buildMap() {
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const style = () => `https://tiles.openfreemap.org/styles/${dark.matches ? "dark" : "positron"}`;
+  try {
+    map = new maplibregl.Map({ container: "map", style: style(), center: [10, 30], zoom: 1.2, dragRotate: false, pitchWithRotate: false, touchPitch: false });
+  } catch (err) { // library blocked, offline, or no WebGL
+    console.warn("Map unavailable:", err);
+    $("map").replaceChildren(h("p", { class: "map-note" }, tx("The map couldn't load. Search and coordinates still work; reload the page to try the map again.")));
+    return;
+  }
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-left");
+  map.addControl({ onAdd: () => h("div", { class: "maplibregl-ctrl maplibregl-ctrl-group" }, [satBtn, terrainBtn]), onRemove() {} }, "top-right");
+  reloadStyle = () => { styleReady = false; map.setStyle(style(), { diff: false }); }; // a full reload, so style.load always runs
+  dark.addEventListener("change", reloadStyle);
+  map.on("sourcedata", e => { if (e.sourceId === "satellite" && e.tile) satLoaded = true; });
+  map.on("error", e => { if (e.sourceId === "satellite") satelliteFailed(); });
+  // The stock styles draw sea and land in near-identical grays
+  map.on("style.load", () => {
+    styleReady = true;
+    if (map.getLayer("water")) map.setPaintProperty("water", "fill-color", dark.matches ? "#1c3a5c" : "#c3dcf2");
+    if (satOn) addSatellite();
+    if (terrainOn) addTerrain();
+  });
+  map.addControl({ onAdd: () => photoLabel, onRemove() {} }, "bottom-left");
+  // The credits start open; begin with just the "i" button, which still opens them
+  const credits = document.querySelector("#map .maplibregl-ctrl-attrib");
+  credits.classList.remove("maplibregl-compact-show");
+  credits.removeAttribute("open");
+  map.on("moveend", updatePhotoDate);
+  if (satOn) updatePhotoDate();
+  map.on("click", e => {
+    const p = e.lngLat.wrap();
+    load(pointPlace(p.lat, p.lng), { recenter: false });
+  });
+})();
+function showOnMap(recenter) {
+  if (!map) return;
+  const { lat, lon } = state.place, { dir, speed } = state.wind.now;
+  const icon = s("svg", { viewBox: "0 0 40 40" }, [
+    s("circle", { cx: 20, cy: 20, r: 17, fill: "var(--wind)", stroke: "#fff", "stroke-width": 2 }),
+    ok(dir) && speed >= CALM
+      ? s("path", { d: "M20 10V30M13 23L20 30L27 23", fill: "none", stroke: "#fff", "stroke-width": 3, "stroke-linecap": "round", "stroke-linejoin": "round", transform: `rotate(${dir} 20 20)` })
+      : s("circle", { cx: 20, cy: 20, r: 4, fill: "#fff" }),
+  ]);
+  if (marker) marker.setLngLat([lon, lat]);
+  else marker = new maplibregl.Marker({ element: h("div", { class: "pin" }) }).setLngLat([lon, lat]).addTo(map);
+  marker.getElement().replaceChildren(icon);
+  if (recenter) { map.resize(); map.jumpTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), closeUp()) }); }
+}
+function showFavPins() {
+  if (!map) return;
+  favPins.forEach(m => m.remove());
+  favPins = state.favs.filter(f => !state.place || placeId(f) !== placeId(state.place)).map(f => {
+    const el = h("button", { type: "button", class: "fav-pin", title: shownName(f) }, "★");
+    el.onclick = e => { e.stopPropagation(); load(f, { recenter: false }); };
+    const m = new maplibregl.Marker({ element: el }).setLngLat([f.lon, f.lat]).addTo(map);
+    el.setAttribute("aria-label", tx("Show {name}", { name: shownName(f) }));
+    return m;
+  });
+}
+
+// ---------- Forms ----------
+const parseNum = text => /^\s*[+-]?\d+([.,]\d+)?\s*°?\s*$/.test(text) ? parseFloat(text.replace(",", ".")) : NaN;
+// "39.80, 32.81" in one go, as copied from a map. A bare "38,42" stays a single decimal number.
+function splitPair(text) {
+  const m = /^[\s([]*([+-]?\d+(?:\.\d+)?)\s*°?(\s*[,;]\s*|\s+)([+-]?\d+(?:\.\d+)?)\s*°?[\s)\]]*$/.exec(text);
+  if (!m || (m[2] === "," && !m[1].includes(".") && !m[3].includes("."))) return false;
+  $("lat").value = m[1]; $("lon").value = m[3];
+  return true;
+}
+for (const id of ["lat", "lon"]) $(id).addEventListener("paste", e => {
+  if (splitPair(e.clipboardData.getData("text"))) e.preventDefault();
+});
+$("coordForm").addEventListener("submit", e => {
+  e.preventDefault();
+  splitPair($("lat").value); // a pair that was typed rather than pasted
+  const lat = parseNum($("lat").value), lon = parseNum($("lon").value);
+  if (!(Math.abs(lat) <= 90)) { notice(tx("Latitude needs to be a number from -90 to 90, such as 38.42. Use a minus sign for south.")); return $("lat").focus(); }
+  if (!(Math.abs(lon) <= 180)) { notice(tx("Longitude needs to be a number from -180 to 180, such as 27.14. Use a minus sign for west.")); return $("lon").focus(); }
+  load(pointPlace(lat, lon));
+});
+for (const b of document.querySelectorAll("[data-close]")) b.onclick = () => b.closest("dialog").close();
+function formError(el, text, field) { el.textContent = text; el.hidden = false; field.focus(); }
+
+function saveFavs() {
+  if (!writeStore("wind.favs", state.favs)) notice(tx("Your browser is not letting this page store data, so favourites will be lost when you close it."));
+}
+function openSetup() {
+  const f = favOf(state.place);
+  $("favName").value = shownName(f);
+  $("favAlt").value = ok(f.alt) ? Math.round(f.alt) : "";
+  [...$("faces").children].forEach((b, i) => b.setAttribute("aria-pressed", String(f.dirs.includes(i))));
+  $("setupErr").hidden = true;
+  $("setupDlg").showModal();
+}
+POINTS_EN.forEach(() => { // labelled in setLang()
+  const b = h("button", { type: "button", "aria-pressed": "false" });
+  b.onclick = () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true"));
+  $("faces").append(b);
+});
+$("openSetup").onclick = openSetup;
+$("saveFav").onclick = () => {
+  const f = cleanPlace({ ...state.place, alt: Math.round(state.wind.alt) });
+  state.favs.push(f); state.place = f;
+  writeStore("wind.place", f); saveFavs(); render(); loadFavs(); openSetup();
+};
+$("setupForm").addEventListener("submit", e => {
+  e.preventDefault();
+  let name = $("favName").value.trim();
+  if (name === coordName(state.place.lat, state.place.lon)) name = coordName(state.place.lat, state.place.lon, "NESW");
+  const alt = parseNum($("favAlt").value);
+  if (!name) return formError($("setupErr"), tx("Give this place a name."), $("favName"));
+  if (!(alt >= -450 && alt <= 6000)) return formError($("setupErr"), tx("Launch altitude needs to be a number of metres, such as 1250."), $("favAlt"));
+  const f = favOf(state.place);
+  Object.assign(f, { name, alt: Math.round(alt), dirs: [...$("faces").children].flatMap((b, i) => b.getAttribute("aria-pressed") === "true" ? [i] : []) });
+  saveFavs(); $("setupDlg").close();
+  load(f, { recenter: false }); loadFavs();
+});
+$("removeFav").onclick = () => {
+  const i = state.favs.indexOf(favOf(state.place)), [f] = state.favs.splice(i, 1);
+  saveFavs(); $("setupDlg").close(); render(); loadFavs();
+  notice(tx("Removed {name} from your favourites.", { name: shownName(f) }), tx("Undo"), () => {
+    state.favs.splice(i, 0, f); saveFavs(); $("banner").hidden = true; render(); loadFavs();
+  }, true);
+};
+
+// ---------- Moving favourites between browsers ----------
+$("exportFavs").onclick = () => {
+  const text = JSON.stringify({ app: "wind", version: 1, favourites: state.favs }, null, 2);
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  h("a", { href: url, download: `wind-favourites-${new Date().toLocaleDateString("sv-SE")}.json` }).click(); // sv-SE gives 2026-12-26
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+};
+// Returns the valid places in an exported file and how many entries were unusable, or null if it isn't one
+function readExport(text) {
+  let d;
+  try { d = JSON.parse(text); } catch { return null; }
+  const list = d && Array.isArray(d.favourites) ? d.favourites : null;
+  if (!list) return null;
+  const places = new Map();
+  let bad = 0;
+  for (const raw of list) {
+    const f = cleanPlace(raw);
+    if (!f || !f.name.trim()) { bad++; continue; }
+    f.name = f.name.trim().slice(0, 60);
+    if (f.alt < -450 || f.alt > 6000) f.alt = null;
+    places.set(placeId(f), f);
+  }
+  return places.size ? { places: [...places.values()], bad } : null;
+}
+function setFavs(list) {
+  state.favs = list; saveFavs();
+  const here = state.place ? favOf(state.place) : list[0];
+  if (here) load(here, { recenter: !state.place }); else render();
+  loadFavs();
+}
+$("importFavs").onclick = () => $("favFile").click();
+$("favFile").addEventListener("change", async () => {
+  const file = $("favFile").files[0];
+  if (!file) return;
+  const got = file.size <= 1e6 ? readExport(await file.text().catch(() => "")) : null;
+  $("favFile").value = ""; // so the same file can be chosen again
+  if (!got) return notice(tx("That file has no favourites this page can read. Choose a file made with Export favourites."));
+  const before = state.favs, next = before.slice();
+  let added = 0, updated = 0;
+  for (const f of got.places) {
+    const i = next.findIndex(x => placeId(x) === placeId(f));
+    if (i < 0) { next.push(f); added++; }
+    else if (JSON.stringify(next[i]) !== JSON.stringify(f)) { next[i] = f; updated++; }
+  }
+  keepNotice = true; // the load that follows would otherwise clear the message
+  setFavs(next);
+  notice([tx("Import finished: {a} added, {b} updated.", { a: added, b: updated }), got.bad && tx("Skipped {n} invalid entries.", { n: got.bad })].filter(Boolean).join(" "),
+    tx("Undo"), added + updated ? () => { $("banner").hidden = true; setFavs(before); } : null, true);
+});
+
+LIMITS.forEach(([k, label]) => $("limitFields").append(h("div", { class: "field" }, [h("label", { for: `lim-${k}` }, ""), h("input", { id: `lim-${k}`, type: "text", autocomplete: "off" })])));
+$("openLimits").onclick = () => {
+  for (const [k, label] of LIMITS) {
+    const input = $(`lim-${k}`), v = state.limits && state.limits[k];
+    input.previousSibling.textContent = `${tx(label)}${k === "trim" ? " " + tx("(optional)") : ""}, ${unitLabel()}`;
+    input.value = ok(v) ? dec(+conv(v).toFixed(1)) : "";
+  }
+  $("limitsErr").hidden = true;
+  $("clearLimits").hidden = !state.limits;
+  $("limitsDlg").showModal();
+};
+$("limitsForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const out = {};
+  for (const [k, label] of LIMITS) {
+    const input = $(`lim-${k}`), v = parseNum(input.value);
+    if (k === "trim" && !input.value.trim()) { out.trim = null; continue; }
+    if (!(v > 0 && v / UNITS[state.unit].f <= 200)) return formError($("limitsErr"), tx("{label} needs to be a number above 0, in {unit}.", { label: tx(label), unit: unitLabel() }), input);
+    // An unchanged field keeps its exact value, so switching units never drifts a limit
+    const old = state.limits && state.limits[k];
+    out[k] = ok(old) && String(+conv(old).toFixed(1)) === String(v) ? old : v / UNITS[state.unit].f;
+  }
+  if (out.gust < out.wind) return formError($("limitsErr"), tx("The maximum gust can't be lower than the maximum wind."), $("lim-gust"));
+  state.limits = out; writeStore("wind.limits", out); $("limitsDlg").close(); render();
+});
+$("clearLimits").onclick = () => { state.limits = null; writeStore("wind.limits", null); $("limitsDlg").close(); render(); };
+
+// ---------- Place search ----------
+const q = $("q"), list = $("results");
+let matches = [], active = -1, searchTimer = 0, searchCtrl = null, pickWhenReady = false;
+function closeList() { list.hidden = true; active = -1; q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant"); }
+function openList(items) { list.replaceChildren(...items); list.hidden = false; q.setAttribute("aria-expanded", "true"); }
+function setActive(i) {
+  active = i;
+  [...list.children].forEach((li, n) => { li.setAttribute("aria-selected", String(n === i)); if (n === i) li.scrollIntoView({ block: "nearest" }); });
+  q.setAttribute("aria-activedescendant", "opt" + i);
+}
+function choose(i) {
+  const m = matches[i];
+  if (!m) return;
+  q.value = m.name; matches = []; closeList();
+  load(m);
+}
+async function search(text) {
+  if (searchCtrl) searchCtrl.abort();
+  const ctrl = searchCtrl = new AbortController();
+  try {
+    const d = await getJSON("https://geocoding-api.open-meteo.com/v1/search?" + new URLSearchParams({ name: text, count: 8, language: lang, format: "json" }), ctrl.signal);
+    if (searchCtrl !== ctrl) return;
+    matches = (d.results || []).map(r => ({ lat: r.latitude, lon: r.longitude, name: r.name, region: [...new Set([r.admin1, r.country])].filter(x => x && x !== r.name).join(", ") }));
+    if (pickWhenReady && matches.length) { pickWhenReady = false; return choose(0); }
+    pickWhenReady = false;
+    if (!matches.length) return openList([h("li", { class: "muted" }, tx("No place found for \"{text}\". Try a nearby town, or click the map.", { text }))]);
+    openList(matches.map((m, i) => {
+      const li = h("li", { role: "option", id: "opt" + i }, [h("div", {}, m.name), h("div", { class: "muted small" }, m.region || coordName(m.lat, m.lon))]);
+      li.onpointerdown = e => { e.preventDefault(); choose(i); };
+      li.onpointermove = () => { if (active !== i) setActive(i); };
+      return li;
+    }));
+    setActive(0);
+  } catch {
+    if (searchCtrl !== ctrl) return;
+    pickWhenReady = false;
+    openList([h("li", { class: "muted" }, tx("Place search couldn't be reached. Check your connection and try again."))]);
+  }
+}
+function queueSearch(delay) {
+  clearTimeout(searchTimer);
+  if (searchCtrl) { searchCtrl.abort(); searchCtrl = null; }
+  matches = [];
+  const text = q.value.trim();
+  if (text.length < 2) return closeList();
+  searchTimer = setTimeout(() => search(text), delay);
+}
+q.addEventListener("input", () => { pickWhenReady = false; queueSearch(250); });
+q.addEventListener("focus", () => q.select());
+q.addEventListener("blur", () => { pickWhenReady = false; closeList(); });
+q.addEventListener("keydown", e => {
+  if (e.key === "Escape") return closeList();
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (matches.length) return choose(Math.max(0, active));
+    pickWhenReady = true; queueSearch(0);
+  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && matches.length && !list.hidden) {
+    e.preventDefault();
+    setActive((active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+  }
+});
+
+// ---------- Unit switch and start ----------
+for (const [id, u] of Object.entries(UNITS)) {
+  const b = h("button", { type: "button", "aria-pressed": String(id === state.unit), "data-unit": id });
+  b.onclick = () => {
+    state.unit = id; writeStore("wind.unit", id);
+    for (const x of $("units").children) x.setAttribute("aria-pressed", String(x === b));
+    render();
+  };
+  $("units").append(b);
+}
+// ---------- Language switch ----------
+// Everything written in the HTML itself, remembered in English
+const fixedText = [];
+{
+  const add = (get, set) => { const v = get(), key = v.trim().replace(/\s+/g, " "); if (Object.hasOwn(TR, key)) fixedText.push(() => set(v.replace(v.trim(), () => tx(key)))); };
+  for (const root of [$("app"), ...document.querySelectorAll("dialog")]) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) { const n = walk.currentNode; if (!n.parentNode.closest("#map")) add(() => n.data, v => { n.data = v; }); }
+    for (const el of root.querySelectorAll("[placeholder],[aria-label]")) for (const a of ["placeholder", "aria-label"]) if (el.hasAttribute(a)) add(() => el.getAttribute(a), v => el.setAttribute(a, v));
+  }
+}
+function setLang(id) {
+  lang = id;
+  document.documentElement.lang = id;
+  document.title = tx("Wind");
+  fixedText.forEach(apply => apply());
+  for (const b of $("langs").children) b.setAttribute("aria-pressed", String(b.dataset.lang === id));
+  $("dial").querySelectorAll(".card-pt").forEach((el, i) => { el.textContent = points()[i * 2]; });
+  for (const b of $("units").children) b.textContent = unitName(UNITS[b.dataset.unit]);
+  [...$("faces").children].forEach((b, i) => { b.textContent = points()[i]; });
+  for (const [cls, text] of [["in", "Zoom in"], ["out", "Zoom out"]]) for (const b of $("map").querySelectorAll(`.maplibregl-ctrl-zoom-${cls}`)) { b.title = tx(text); b.setAttribute("aria-label", tx(text)); }
+  renderPhotoDate();
+  satBtn.textContent = tx("Satellite");
+  satBtn.title = tx("Show satellite images");
+  terrainBtn.textContent = tx("Terrain");
+  terrainBtn.title = tx("Show slopes and height lines (metres)");
+  $("banner").hidden = true; // written in the previous language
+  if (state.wind) state.wind.clock = clock(state.wind.tz);
+  render();
+}
+for (const b of $("langs").children) b.onclick = () => { writeStore("wind.lang", b.dataset.lang); setLang(b.dataset.lang); };
+setLang(lang);
+loadFavs();
+const saved = cleanPlace(readStore("wind.place"));
+if (saved) load(saved);
+</script>
+</body>
+</html>
